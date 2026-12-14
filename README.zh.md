@@ -1,0 +1,236 @@
+# Packet Capture Analyzer
+
+Packet Capture Analyzer 是一套 Windows Qt 6 桌面封包分析工具，支援即時擷取、
+通訊協定檢視、過濾、Stream 查看與封包匯出。
+
+程式使用現有的 Npcap/WinPcap 相容後端與 Qt Widgets UI，支援 Ethernet、
+IPv4、IPv6、TCP、UDP、ARP 解析，以及基本 DNS/mDNS 解碼。
+
+## 功能
+
+- 從指定網路介面進行即時擷取
+- 指定封包數量，或使用 Start/Stop 控制擷取
+- Protocol capture filter：All、TCP、UDP、IPv4、IPv6、ARP、ICMP、ICMPv6
+- 自訂 BPF capture filter
+- 擷取後使用 Display filter 篩選封包
+- 可排序封包表格：No、Time、Source、Destination、Protocol、Length、Info
+- Protocol 顏色規則與封包書籤
+- Ethernet、IPv4、IPv6、TCP、UDP、ARP、DNS/mDNS Detail 樹
+- Hex 檢視：Offset、16-byte Hex、ASCII 預覽，以及 Detail 欄位高亮
+- 基本 TCP Stream 重組
+- Packet/秒、Bytes/秒、Protocol 統計與 dropped packet 統計
+- 匯出文字、CSV 或 PCAP
+- 搜尋、Auto-scroll、右鍵 Copy/Filter/Follow
+
+## 系統需求
+
+- Windows 10/11 64-bit
+- Qt 6.8.3 MinGW 64-bit
+- Qt 相容的 MinGW 13.1 toolchain
+- CMake 3.16 或更新
+- Npcap SDK 1.17
+- 目標電腦需安裝 Npcap runtime
+- 即時擷取可能需要 Administrator 權限
+
+本專案預期的 Qt SDK 與 toolchain 路徑：
+
+```text
+C:\Qt\6.8.3\mingw_64
+C:\Qt\Tools\mingw1310_64
+```
+
+Npcap SDK headers 預期在：
+
+```text
+D:\project\Npcap-SDK\Include
+```
+
+## 編譯
+
+在專案根目錄執行：
+
+```powershell
+$env:PATH = "C:\Qt\6.8.3\mingw_64\bin;C:\Qt\Tools\mingw1310_64\bin;$env:PATH"
+
+cmake -S . -B build -G "MinGW Makefiles" `
+  -DCMAKE_BUILD_TYPE=Release `
+  -DCMAKE_PREFIX_PATH="C:/Qt/6.8.3/mingw_64" `
+  -DCMAKE_CXX_COMPILER="C:/Qt/Tools/mingw1310_64/bin/g++.exe" `
+  -DCMAKE_MAKE_PROGRAM="C:/Qt/Tools/mingw1310_64/bin/mingw32-make.exe"
+```
+
+建置：
+
+```powershell
+cmake --build build --config Release --parallel
+```
+
+執行檔位置：
+
+```text
+build\PacketCaptureQt.exe
+```
+
+## 部署 Qt Runtime
+
+Release 建置後執行 `windeployqt`：
+
+```powershell
+C:\Qt\6.8.3\mingw_64\bin\windeployqt.exe `
+  --release --compiler-runtime build\PacketCaptureQt.exe
+```
+
+執行檔與 Qt DLL、plugins 必須放在同一個目錄。
+
+## 執行
+
+```powershell
+.\build\PacketCaptureQt.exe
+```
+
+如果沒有顯示網路介面：
+
+1. 安裝 Npcap 或相容的 WinPcap runtime。
+2. 使用 Administrator 執行。
+3. 確認 `packet.dll` 與 `wpcap.dll` 可被找到。
+
+## 使用方式
+
+1. 選擇網路介面。
+2. 設定封包數量。
+3. 選擇 Protocol filter，或輸入自訂 BPF。
+4. 點選 **Start Capture**。
+5. 擷取中點選 **Stop Capture** 停止。
+6. 選取封包後查看 Detail 與 Hex。
+7. 選取 TCP 封包後使用 **Follow Stream**。
+8. 使用 **Save PCAP**、**Save CSV** 或 **Save Log** 匯出。
+
+### Capture Filter
+
+Protocol filter 會轉成基本 BPF：
+
+```text
+TCP     -> tcp
+UDP     -> udp
+IPv4    -> ip
+IPv6    -> ip6
+ARP     -> arp
+ICMP    -> icmp
+ICMPv6  -> icmp6
+```
+
+自訂 BPF 優先於 Protocol filter。範例：
+
+```text
+udp port 5353
+tcp port 443
+host 192.168.1.10
+icmp or arp
+```
+
+### Display Filter
+
+Display filter只篩選目前表格，不會改變實際擷取。
+
+支援的條件包括：
+
+```text
+tcp
+udp
+arp
+ipv4
+ipv6
+icmp
+dns
+mdns
+port 5353
+host 192.168.1.10
+src 192.168.1.10
+dst 224.0.0.251
+contains MacBook
+```
+
+逗號分隔的條件會視為 OR：
+
+```text
+tcp, udp, dns
+```
+
+## 專案結構
+
+```text
+.
+|-- CMakeLists.txt
+|-- README.md
+|-- README.en.md
+|-- README.zh.md
+|-- UI/
+|   |-- main.cpp
+|   |-- mainwindow.cpp
+|   |-- mainwindow.h
+|   `-- mainwindow.ui
+|-- include/
+|   |-- PcapCapture.h
+|   |-- PacketParser.h
+|   |-- Packet.h
+|   `-- ... protocol header files
+`-- Npcap-SDK/
+    `-- Include/
+```
+
+## 主要元件
+
+- `UI/mainwindow.ui`: Qt Designer UI 版面
+- `UI/mainwindow.cpp`: UI 邏輯、model/view、filter、匯出、Detail tree、Hex 與 stream
+- `UI/mainwindow.h`: MainWindow 宣告
+- `include/PcapCapture.h`: 裝置列舉、擷取、BPF、callback、停止與統計
+- `include/PacketParser.h`: Ethernet、IPv4、IPv6、TCP、UDP、ARP 解析
+- `include/Packet.h`: 封包容器與 summary
+
+## 已知限制
+
+- DNS/mDNS 解碼目前針對常見 Questions 與 Resource Records。
+- Display filter 語法比 Wireshark display filter 簡單。
+- Follow Stream 只做基本 TCP payload 排序，不完整處理重傳、亂序與封包缺漏。
+- PCAP 匯出使用 classic PCAP 格式與 microsecond timestamp。
+- Capture statistics 依賴目前安裝的 Npcap/WinPcap runtime。
+
+## 常見問題
+
+### CMake 找不到 Qt6
+
+設定 `CMAKE_PREFIX_PATH`：
+
+```text
+C:/Qt/6.8.3/mingw_64
+```
+
+### CMake 找不到 `pcap.h`
+
+確認 `Npcap-SDK/Include/pcap.h`存在，或設定：
+
+```text
+-DNPCAP_SDK_INCLUDE_DIR=C:/Npcap-SDK/Include
+```
+
+### 執行時出現缺少 DLL
+
+執行 `windeployqt`，並讓 Qt DLL/plugins 與 `PacketCaptureQt.exe` 在同一目錄。
+
+### 沒有列出網路介面
+
+- 安裝 Npcap runtime。
+- 使用 Administrator 執行。
+- 確認 `packet.dll` 與 `wpcap.dll` 可被找到。
+
+### CMake Tools 沒有顯示 GCC 13.1
+
+可直接在 `.vscode/settings.json` 指定 compiler：
+
+```json
+"cmake.configureSettings": {
+  "CMAKE_PREFIX_PATH": "C:/Qt/6.8.3/mingw_64",
+  "CMAKE_CXX_COMPILER": "C:/Qt/Tools/mingw1310_64/bin/g++.exe",
+  "CMAKE_MAKE_PROGRAM": "C:/Qt/Tools/mingw1310_64/bin/mingw32-make.exe"
+}
+```

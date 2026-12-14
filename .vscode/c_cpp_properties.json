@@ -1,0 +1,23 @@
+{
+  "configurations": [
+    {
+      "name": "Qt6-MinGW",
+      "compileCommands": "${workspaceFolder}/build/compile_commands.json",
+      "includePath": [
+        "${workspaceFolder}/build/PacketCaptureQt_autogen/include",
+        "${workspaceFolder}/include",
+        "${workspaceFolder}/Npcap-SDK/Include",
+        "C:/Qt/6.8.3/mingw_64/include",
+        "C:/Qt/6.8.3/mingw_64/include/QtCore",
+        "C:/Qt/6.8.3/mingw_64/include/QtGui",
+        "C:/Qt/6.8.3/mingw_64/include/QtWidgets",
+        "C:/Qt/6.8.3/mingw_64/mkspecs/win32-g++"
+      ],
+      "compilerPath": "C:/Qt/Tools/mingw1310_64/bin/g++.exe",
+      "cStandard": "c17",
+      "cppStandard": "c++17",
+      "intelliSenseMode": "windows-gcc-x64"
+    }
+  ],
+  "version": 4
+}

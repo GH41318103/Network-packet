@@ -1,0 +1,3 @@
+"C:\Program Files\CMake\bin\cmake.exe" -E rm -f CMakeFiles\PacketCaptureQt.dir/objects.a
+C:\Qt\Tools\mingw1310_64\bin\ar.exe qc CMakeFiles\PacketCaptureQt.dir/objects.a @CMakeFiles\PacketCaptureQt.dir\objects1.rsp
+C:\Qt\Tools\mingw1310_64\bin\g++.exe -DQT_QML_DEBUG -DQT_DECLARATIVE_DEBUG -g -Wl,--whole-archive CMakeFiles\PacketCaptureQt.dir/objects.a -Wl,--no-whole-archive -o PacketCaptureQt.exe -Wl,--out-implib,libPacketCaptureQt.dll.a -Wl,--major-image-version,0,--minor-image-version,0 @CMakeFiles\PacketCaptureQt.dir\linkLibs.rsp

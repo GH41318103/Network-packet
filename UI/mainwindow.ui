@@ -1,0 +1,371 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>MainWindow</class>
+ <widget class="QMainWindow" name="MainWindow">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>900</width>
+    <height>620</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>Packet Capture Analyzer</string>
+  </property>
+  <widget class="QWidget" name="centralwidget">
+   <layout class="QVBoxLayout" name="mainVerticalLayout">
+    <item>
+     <widget class="QGroupBox" name="captureSettingsGroupBox">
+      <property name="title">
+       <string>Capture Settings</string>
+      </property>
+      <layout class="QGridLayout" name="settingsGridLayout">
+       <item row="0" column="0">
+        <widget class="QLabel" name="deviceLabel">
+         <property name="text">
+          <string>Network device:</string>
+         </property>
+        </widget>
+       </item>
+       <item row="0" column="1">
+        <widget class="QComboBox" name="deviceComboBox"/>
+       </item>
+       <item row="0" column="2">
+        <widget class="QPushButton" name="refreshDevicesButton">
+         <property name="text">
+          <string>Refresh Devices</string>
+         </property>
+        </widget>
+       </item>
+       <item row="1" column="0">
+        <widget class="QLabel" name="packetCountLabel">
+         <property name="text">
+          <string>Packet count:</string>
+         </property>
+        </widget>
+       </item>
+       <item row="1" column="1">
+        <widget class="QSpinBox" name="captureCountSpinBox">
+         <property name="minimum">
+          <number>1</number>
+         </property>
+         <property name="maximum">
+          <number>1000</number>
+         </property>
+         <property name="value">
+          <number>10</number>
+         </property>
+        </widget>
+       </item>
+       <item row="1" column="2">
+        <widget class="QPushButton" name="startCaptureButton">
+         <property name="text">
+          <string>Start Capture</string>
+         </property>
+        </widget>
+       </item>
+       <item row="2" column="0">
+        <widget class="QLabel" name="protocolFilterLabel">
+         <property name="text">
+          <string>Protocol filter:</string>
+         </property>
+        </widget>
+       </item>
+       <item row="2" column="1">
+        <widget class="QComboBox" name="protocolFilterComboBox">
+         <item>
+          <property name="text">
+           <string>All</string>
+          </property>
+         </item>
+         <item>
+          <property name="text">
+           <string>TCP</string>
+          </property>
+         </item>
+         <item>
+          <property name="text">
+           <string>UDP</string>
+          </property>
+         </item>
+         <item>
+          <property name="text">
+           <string>IPv4</string>
+          </property>
+         </item>
+         <item>
+          <property name="text">
+           <string>IPv6</string>
+          </property>
+         </item>
+         <item>
+          <property name="text">
+           <string>ARP</string>
+          </property>
+         </item>
+         <item>
+          <property name="text">
+           <string>ICMP</string>
+          </property>
+         </item>
+         <item>
+          <property name="text">
+           <string>ICMPv6</string>
+          </property>
+         </item>
+        </widget>
+       </item>
+       <item row="3" column="0">
+        <widget class="QLabel" name="bpfFilterLabel">
+         <property name="text">
+          <string>Custom BPF:</string>
+         </property>
+        </widget>
+       </item>
+       <item row="3" column="1">
+        <widget class="QLineEdit" name="bpfFilterLineEdit">
+         <property name="placeholderText">
+          <string>tcp or udp port 5353</string>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+    </item>
+    <item>
+     <layout class="QHBoxLayout" name="statusLayout">
+      <item>
+       <widget class="QLabel" name="statusLabel">
+        <property name="text">
+         <string>Ready.</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QProgressBar" name="captureProgressBar">
+        <property name="minimum">
+         <number>0</number>
+        </property>
+        <property name="maximum">
+         <number>100</number>
+        </property>
+        <property name="value">
+         <number>0</number>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="elapsedLabel">
+        <property name="text">
+         <string>Elapsed: 0s</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="captureStatsLabel">
+        <property name="text">
+         <string>Packets: 0 | Dropped: 0 | pps: 0 | B/s: 0</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </item>
+    <item>
+     <widget class="QGroupBox" name="outputGroupBox">
+      <property name="title">
+       <string>Captured Packets</string>
+      </property>
+      <layout class="QVBoxLayout" name="outputVerticalLayout">
+       <item>
+        <layout class="QHBoxLayout" name="searchLayout">
+         <item>
+          <widget class="QLabel" name="searchLabel">
+           <property name="text">
+            <string>Search:</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QLineEdit" name="searchLineEdit"/>
+         </item>
+         <item>
+          <widget class="QLabel" name="displayFilterLabel">
+           <property name="text">
+            <string>Display filter:</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QLineEdit" name="displayFilterLineEdit">
+           <property name="placeholderText">
+            <string>tcp, udp, dns, port 5353, host 192.168.1.1</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="applyDisplayFilterButton">
+           <property name="text">
+            <string>Apply</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="findNextButton">
+           <property name="text">
+            <string>Find Next</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QCheckBox" name="autoScrollCheckBox">
+           <property name="text">
+            <string>Auto-scroll</string>
+           </property>
+           <property name="checked">
+            <bool>true</bool>
+           </property>
+          </widget>
+         </item>
+        </layout>
+       </item>
+       <item>
+         <widget class="QSplitter" name="packetSplitter">
+          <property name="orientation">
+           <enum>Qt::Horizontal</enum>
+          </property>
+          <widget class="QTableView" name="packetTableView">
+           <property name="alternatingRowColors">
+            <bool>true</bool>
+           </property>
+          </widget>
+          <widget class="QTabWidget" name="packetDetailTabWidget">
+           <widget class="QWidget" name="detailTab">
+            <attribute name="title">
+             <string>Detail</string>
+            </attribute>
+            <layout class="QVBoxLayout" name="detailTabLayout">
+             <item>
+              <widget class="QTreeWidget" name="detailTreeWidget">
+               <property name="columnCount">
+                <number>2</number>
+               </property>
+               <column>
+                <property name="text">
+                 <string>Field</string>
+                </property>
+               </column>
+               <column>
+                <property name="text">
+                 <string>Value</string>
+                </property>
+               </column>
+              </widget>
+             </item>
+            </layout>
+           </widget>
+           <widget class="QWidget" name="streamTab">
+            <attribute name="title">
+             <string>Stream</string>
+            </attribute>
+            <layout class="QVBoxLayout" name="streamTabLayout">
+             <item>
+              <widget class="QTextEdit" name="streamTextEdit">
+               <property name="readOnly">
+                <bool>true</bool>
+               </property>
+               <property name="lineWrapMode">
+                <enum>QTextEdit::NoWrap</enum>
+               </property>
+              </widget>
+             </item>
+            </layout>
+           </widget>
+           <widget class="QWidget" name="hexTab">
+            <attribute name="title">
+             <string>Hex</string>
+            </attribute>
+            <layout class="QVBoxLayout" name="hexTabLayout">
+             <item>
+              <widget class="QTextEdit" name="hexTextEdit">
+               <property name="readOnly">
+                <bool>true</bool>
+               </property>
+               <property name="lineWrapMode">
+                <enum>QTextEdit::NoWrap</enum>
+               </property>
+              </widget>
+             </item>
+            </layout>
+           </widget>
+          </widget>
+        </widget>
+       </item>
+       <item>
+        <layout class="QHBoxLayout" name="outputButtonLayout">
+         <item>
+          <spacer name="outputButtonSpacer">
+           <property name="orientation">
+            <enum>Qt::Horizontal</enum>
+           </property>
+           <property name="sizeHint" stdset="0">
+            <size>
+             <width>40</width>
+             <height>20</height>
+            </size>
+           </property>
+          </spacer>
+         </item>
+         <item>
+          <widget class="QPushButton" name="savePcapButton">
+           <property name="text">
+            <string>Save PCAP</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="saveCsvButton">
+           <property name="text">
+            <string>Save CSV</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="followStreamButton">
+           <property name="text">
+            <string>Follow Stream</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="bookmarkButton">
+           <property name="text">
+            <string>Bookmark</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="saveLogButton">
+           <property name="text">
+            <string>Save Log</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="clearOutputButton">
+           <property name="text">
+            <string>Clear Output</string>
+           </property>
+          </widget>
+         </item>
+        </layout>
+       </item>
+      </layout>
+     </widget>
+    </item>
+   </layout>
+  </widget>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>
