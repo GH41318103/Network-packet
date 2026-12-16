@@ -1,279 +1,38 @@
-# Packet Capture Analyzer UI 介面功能介紹
-
-本文說明 `Packet Capture Analyzer` 主視窗中的各項功能與操作方式。
-
-## 1. Capture Settings（擷取設定）
-
-視窗上方的 `Capture Settings` 區域負責設定封包擷取來源與條件。
-
-### Network device（網路介面）
-
-- 顯示目前可用的網路介面。
-- 每個項目會顯示介面描述及其 Npcap 裝置名稱。
-- 若沒有顯示介面，請確認已安裝 Npcap runtime，並以 Administrator 身分執行程式。
-
-### Refresh Devices（重新整理介面）
-
-- 重新搜尋可用的網路介面。
-- 擷取進行中時，此按鈕會暫時停用。
-
-### Packet count（擷取封包數量）
-
-- 設定本次擷取的封包數量。
-- 可設定範圍為 1 到 1000。
-- 擷取中此設定會暫時停用。
-
-### Protocol filter（協定擷取過濾器）
-
-可選擇：
-
-- `All`
-- `TCP`
-- `UDP`
-- `IPv4`
-- `IPv6`
-- `ARP`
-- `ICMP`
-- `ICMPv6`
-
-Protocol filter 會轉成基本的 BPF 擷取條件。若 `Custom BPF` 有內容，Custom BPF 會優先使用。
-
-### Custom BPF（自訂擷取過濾器）
-
-- 可輸入 Npcap/WinPcap 相容的 BPF 表達式。
-- 常見範例：
-
-```text
-tcp
-udp port 5353
-tcp port 443
-host 192.168.1.10
-icmp or arp
-```
-
-- 自訂 BPF 會覆蓋 Protocol filter。
-
-### Start Capture / Stop Capture（開始／停止擷取）
-
-- 首次點選 `Start Capture`：開始擷取。
-- 擷取中按鈕會變成 `Stop Capture`：點選後要求停止擷取。
-- 擷取完成或停止後，按鈕會恢復為 `Start Capture`。
-
-## 2. 擷取狀態列
-
-`Capture Settings` 下方會顯示目前擷取狀態。
-
-### Status（狀態）
-
-顯示目前操作結果，例如：
-
-- `Ready`
-- `Capturing packets...`
-- `Capture finished.`
-- `Capture stopped.`
-- `No network devices found.`
-- 錯誤或 Npcap 載入訊息
-
-### Progress（進度）
-
-- 顯示已擷取封包數量與設定的 Packet count。
-- 擷取完成後會填滿進度條。
-
-### Elapsed（經過時間）
-
-- 顯示本次擷取已經過的秒數。
-
-### Capture statistics（擷取統計）
-
-顯示：
-
-- `Packets`：目前擷取到的封包數量
-- `Dropped`：丟棄封包數量
-- `pps`：每秒封包數
-- `B/s`：每秒位元組數
-- 協定統計，例如 `TCP:20 UDP:5`
-
-## 3. Captured Packets（擷取封包）
-
-主要區域會以表格顯示擷取到的封包。
-
-### 封包列表欄位
-
-| 欄位 | 說明 |
-| --- | --- |
-| No. | 封包編號 |
-| Time | 封包擷取時間 |
-| Source | 來源 IP 或 MAC 位址 |
-| Destination | 目的 IP 或 MAC 位址 |
-| Protocol | 判定出的主要協定 |
-| Length | 擷取到的封包長度 |
-| Info | 封包摘要資訊 |
-
-封包列表支援：
-
-- 點選欄位標題進行排序
-- 選取整列封包
-- 使用不同顏色區分 TCP、UDP、ARP、IPv6 等協定
-- 在第一欄顯示書籋牌記
-
-## 4. Search（搜尋）
-
-`Search` 文字框可在目前封包列表中搜尋文字。
-
-操作方式：
-
-1. 在 `Search` 輸入文字。
-2. 按 `Enter` 或點選 `Find Next`。
-3. 程式會由目前位置開始尋找，並選取符合的封包。
-4. 找不到結果時會顯示 `Search text not found.`。
-
-搜尋會檢查封包表格中的所有欄位，不區分大小寫。
-
-## 5. Display filter（顯示過濾器）
-
-Display filter 只會篩選目前表格，不會改變實際擷取到的封包。
-
-操作方式：
-
-1. 在 `Display filter` 輸入條件。
-2. 按 `Enter` 或點選 `Apply`。
-
-支援的條件包括：
-
-```text
-tcp
-udp
-arp
-ipv4
-ipv6
-icmp
-dns
-mdns
-port 5353
-host 192.168.1.10
-src 192.168.1.10
-dst 224.0.0.251
-contains MacBook
-```
-
-以逗號分隔的條件會視為 OR，例如：
-
-```text
-tcp, udp, dns
-```
-
-若 Display filter 為空，會顯示所有封包。
-
-## 6. Auto-scroll（自動捲動）
-
-- 預設啟用。
-- 擷取封包時，表格會自動捲動到最新封包。
-- 若要檢視較早的封包，可取消勾選。
-
-## 7. Detail（封包詳細資料）
-
-選取封包列表中的一列後，右側 `Detail` 分頁會顯示封包欄位。
-
-可查看：
-
-- Frame：擷取長度與原始長度
-- Ethernet：來源／目的 MAC、EtherType
-- IPv4：來源／目的 IP、TTL、Protocol
-- IPv6：來源／目的 IPv6、Next Header
-- ARP：操作、來源／目的 IP 與 MAC
-- TCP：連接埠、序號、確認號、旗標
-- UDP：來源／目的連接埠、長度
-- DNS/mDNS：Questions 與 Resource Records
-
-點選 Detail 中的欄位時，Hex 分頁會對應高亮相關位元組。
-
-## 8. Hex（十六進位資料）
-
-`Hex` 分頁顯示封包原始資料：
-
-- Offset：位元組偏移位置
-- Hex：每 16 個位元組的十六進位內容
-- ASCII：可列印 ASCII 字元預覽
-
-選取 Detail 欄位後，相關 Hex 範圍會自動高亮。
-
-## 9. Stream（TCP Stream）
-
-`Stream` 分頁顯示選取 TCP 封包的基本 payload 重組結果。
-
-- 只支援基本 TCP payload 排序。
-- 不完整處理重傳、亂序與封包遺失。
-- 需要先選取 TCP 封包，再點選 `Follow Stream`。
-
-## 10. 底部功能按鈕
-
-### Save PCAP
-
-- 將目前擷取到的封包匯出為 classic PCAP。
-- 使用 microsecond timestamp。
-- 適合使用 Wireshark 等工具開啟。
-
-### Save CSV
-
-- 將封包表格匯出為 CSV。
-- 包含編號、時間、來源、目的、協定、長度與摘要。
-
-### Follow Stream
-
-- 針對目前選取的 TCP 封包重組基本 stream。
-- 若未選取封包，會提示先選取 TCP 封包。
-
-### Bookmark
-
-- 將目前選取的封包加入或移除書籤。
-- 書籤會在封包列表第一欄顯示。
-
-### Save Log
-
-- 將目前擷取到的封包摘要匯出為文字檔。
-- 適合快速記錄及文字檢視。
-
-### Clear Output
-
-- 清除目前封包列表。
-- 同時清除 Detail、Hex、Stream 與統計資訊。
-
-## 11. 右鍵選單
-
-在封包列表上按右鍵，可使用：
-
-- `Copy Row`：複製整列資料
-- `Filter by Source`：以來源位址建立 Display filter
-- `Filter by Destination`：以目的位址建立 Display filter
-- `Filter by Protocol`：以目前協定建立 Display filter
-- `Follow TCP Stream`：重組目前 TCP 封包的 stream
-- `Toggle Bookmark`：加入或移除書籋牌記
-
-## 12. 一般操作流程
-
-1. 選擇 `Network device`。
-2. 設定 `Packet count`。
-3. 選擇 `Protocol filter`，或輸入 `Custom BPF`。
-4. 點選 `Start Capture`。
-5. 擷取中可點選 `Stop Capture` 提前停止。
-6. 從封包列表選取封包，查看 `Detail`、`Hex` 或 `Stream`。
-7. 使用 `Display filter` 或 `Search` 找到目標封包。
-8. 使用 `Save PCAP`、`Save CSV` 或 `Save Log` 匯出結果。
-
-
-<img width="1920" height="1080" alt="{D29C5F97-95D8-4618-AF44-B2048FE0693C}" src="https://github.com/user-attachments/assets/41aa78f0-5321-44f5-be37-1dea3e42430d" />
-<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/8255763e-bed1-44e3-9dfa-7af0e79dc137" />
-
 # Packet Capture Analyzer
 
-Choose your language:
+Packet Capture Analyzer 是一款以 C++、Qt 6 和 CMake 開發的 Windows 桌面封包擷取與分析工具。
 
-- [English](README.en.md)
-- [繁體中文](README.zh.md)
+- **繁體中文文件：** [README.zh.md](README.zh.md)
+- **English documentation:** [README.en.md](README.en.md)
 
----
+## 功能一覽
 
-## Quick links
+- 使用 Npcap 擷取網路封包，支援介面選擇、協定篩選與自訂 BPF。
+- 檢視 Ethernet、IPv4、IPv6、TCP、UDP、ARP 與基本 DNS/mDNS 資訊。
+- 以搜尋和顯示篩選器整理封包，並查看 Detail、Hex 與基本 TCP Stream。
+- 匯出 PCAP、CSV 與文字記錄。
+- 從左下角 **Settings** 切換 English／繁體中文及深色／淺色主題。
 
-- [English documentation](README.en.md)
-- [繁體中文文件](README.zh.md)
+## 下載
+
+前往 [GitHub Releases](https://github.com/GH41318103/Network-packet/releases) 下載 Windows x64 發行包。解壓縮 ZIP 後，執行 `PacketCaptureQt.exe`；程式檔案、Qt DLL 與 plugins 必須維持在同一資料夾。
+
+## 系統需求
+
+- Windows 10/11 64-bit
+- Npcap runtime（需要即時擷取封包時）
+- 擷取部分網路介面時可能需要以系統管理員身分執行
+
+Npcap runtime 不包含在發行 ZIP 中，請從 [Npcap 官方網站](https://npcap.com/#download) 安裝。一般使用者不需要安裝 Qt 或 CMake。
+
+## 從原始碼建置
+
+建置環境與命令請參閱[繁體中文建置說明](README.zh.md#編譯)或[英文建置說明](README.en.md#build)。
+
+## 介面操作手冊
+
+查看[UI 介面功能介紹](ui介面功能介紹.md)，了解擷取設定、封包篩選、詳細資料檢視及匯出功能。
+
+## 授權
+
+本專案依 MIT License 授權，詳見 [LICENSE](LICENSE)。Npcap 為獨立軟體，依其自身授權條款提供。

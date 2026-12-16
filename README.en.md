@@ -41,10 +41,10 @@ C:\Qt\6.8.3\mingw_64
 C:\Qt\Tools\mingw1310_64
 ```
 
-Npcap SDK headers are stored in:
+Npcap SDK headers are included in the repository:
 
 ```text
-D:\project\Npcap-SDK\Include
+Npcap-SDK\Include
 ```
 
 ## Build
@@ -97,6 +97,9 @@ If no network devices appear:
 1. Install Npcap or WinPcap-compatible runtime.
 2. Run the application as Administrator.
 3. Confirm `packet.dll` and `wpcap.dll` can be found.
+
+The Npcap runtime is not bundled with the release ZIP. Install it from the
+[official Npcap website](https://npcap.com/#download).
 
 ## Usage
 

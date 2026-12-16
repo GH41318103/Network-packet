@@ -40,10 +40,10 @@ C:\Qt\6.8.3\mingw_64
 C:\Qt\Tools\mingw1310_64
 ```
 
-Npcap SDK headers 預期在：
+Npcap SDK headers 位於專案內：
 
 ```text
-D:\project\Npcap-SDK\Include
+Npcap-SDK\Include
 ```
 
 ## 編譯
@@ -166,6 +166,7 @@ tcp, udp, dns
 |-- README.md
 |-- README.en.md
 |-- README.zh.md
+|-- ui介面功能介紹.md
 |-- UI/
 |   |-- main.cpp
 |   |-- mainwindow.cpp
@@ -176,8 +177,10 @@ tcp, udp, dns
 |   |-- PacketParser.h
 |   |-- Packet.h
 |   `-- ... protocol header files
-`-- Npcap-SDK/
-    `-- Include/
+|-- Npcap-SDK/
+|   `-- Include/
+`-- translations/
+    `-- PacketCaptureAnalyzer_zh_TW.ts
 ```
 
 ## 主要元件
@@ -209,7 +212,7 @@ C:/Qt/6.8.3/mingw_64
 
 ### CMake 找不到 `pcap.h`
 
-確認 `Npcap-SDK/Include/pcap.h`存在，或設定：
+確認 `Npcap-SDK/Include/pcap.h` 存在，或設定：
 
 ```text
 -DNPCAP_SDK_INCLUDE_DIR=C:/Npcap-SDK/Include
