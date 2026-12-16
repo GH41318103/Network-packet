@@ -22,6 +22,7 @@ DNS/mDNS decoding.
 - Packet/second, bytes/second, protocol, and dropped-packet statistics
 - Save capture as text, CSV, or PCAP
 - Search, auto-scroll, right-click Copy/Filter/Follow actions
+- Settings for switching between English/Traditional Chinese and light/dark themes
 
 ## Requirements
 
@@ -107,6 +108,7 @@ If no network devices appear:
 6. Select a packet to view Detail and Hex.
 7. Use **Follow Stream** for a selected TCP packet.
 8. Use **Save PCAP**, **Save CSV**, or **Save Log** to export data.
+9. Use **Settings** in the lower-left corner to change the interface language and theme.
 
 ### Capture Filter
 

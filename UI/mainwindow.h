@@ -7,6 +7,7 @@
 #include <QModelIndex>
 #include <QPoint>
 #include <QSet>
+#include <QTranslator>
 
 #include <vector>
 
@@ -29,6 +30,8 @@ public:
 private:
     void refreshDevices();
     void toggleCapture();
+    void openSettings();
+    void applyTheme(const QString& theme);
     void saveLog();
     void savePcap();
     void saveCsv();
@@ -48,6 +51,7 @@ private:
     void updateStats();
     void captureStats(int received, int dropped, int interfaceDropped);
     void appendCaptureOutput(const QString& text);
+    void changeEvent(QEvent* event) override;
 
     Ui::MainWindow* ui;
     CaptureWorker* activeWorker = nullptr;
@@ -57,6 +61,8 @@ private:
     PacketTableModel* packetTableModel = nullptr;
     PacketSortProxyModel* packetProxyModel = nullptr;
     QSet<int> bookmarkedPackets;
+    QTranslator translator;
+    bool translatorInstalled = false;
     int capturedPacketsReceived = 0;
     int capturedPacketsDropped = 0;
 };

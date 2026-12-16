@@ -7,17 +7,28 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QColor>
+#include <QCoreApplication>
 #include <QDataStream>
 #include <QDateTime>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QFile>
 #include <QFileDialog>
+#include <QFormLayout>
 #include <QHeaderView>
 #include <QItemSelectionModel>
 #include <QMetaType>
 #include <QMenu>
+#include <QMessageBox>
+#include <QPalette>
+#include <QPushButton>
+#include <QSettings>
 #include <QRegularExpression>
 #include <QSortFilterProxyModel>
+#include <QSpinBox>
 #include <QStyle>
+#include <QCheckBox>
+#include <QComboBox>
 #include <QTextCharFormat>
 #include <QTextBlock>
 #include <QTextCursor>
@@ -27,6 +38,7 @@
 #include <QTableView>
 #include <QTimer>
 #include <QThread>
+#include <QEvent>
 
 #include <atomic>
 #include <algorithm>
@@ -129,32 +141,34 @@ QString formatTime(const PcapCapture::CapturedPacket& packet) {
 QString formatDetail(const PcapCapture::CapturedPacket& capturedPacket) {
     const Packet& packet = capturedPacket.packet;
     QStringList lines;
-    lines << QStringLiteral("Frame")
-          << QStringLiteral("  Captured length: %1").arg(capturedPacket.capturedLength)
-          << QStringLiteral("  Original length: %1").arg(capturedPacket.originalLength);
+    lines << QCoreApplication::translate("MainWindow", "Frame")
+          << QCoreApplication::translate("MainWindow", "  Captured length: %1")
+                 .arg(capturedPacket.capturedLength)
+          << QCoreApplication::translate("MainWindow", "  Original length: %1")
+                 .arg(capturedPacket.originalLength);
 
     if (packet.hasEthernet) {
-        lines << QStringLiteral("Ethernet")
+        lines << QCoreApplication::translate("MainWindow", "Ethernet")
               << QStringLiteral("  %1").arg(QString::fromStdString(packet.ethernet.toString()));
     }
     if (packet.hasIPv4) {
-        lines << QStringLiteral("IPv4")
+        lines << QCoreApplication::translate("MainWindow", "IPv4")
               << QStringLiteral("  %1").arg(QString::fromStdString(packet.ipv4.toString()));
     }
     if (packet.hasIPv6) {
-        lines << QStringLiteral("IPv6")
+        lines << QCoreApplication::translate("MainWindow", "IPv6")
               << QStringLiteral("  %1").arg(QString::fromStdString(packet.ipv6.toString()));
     }
     if (packet.hasARP) {
-        lines << QStringLiteral("ARP")
+        lines << QCoreApplication::translate("MainWindow", "ARP")
               << QStringLiteral("  %1").arg(QString::fromStdString(packet.arp.toString()));
     }
     if (packet.hasTCP) {
-        lines << QStringLiteral("TCP")
+        lines << QCoreApplication::translate("MainWindow", "TCP")
               << QStringLiteral("  %1").arg(QString::fromStdString(packet.tcp.toString()));
     }
     if (packet.hasUDP) {
-        lines << QStringLiteral("UDP")
+        lines << QCoreApplication::translate("MainWindow", "UDP")
               << QStringLiteral("  %1").arg(QString::fromStdString(packet.udp.toString()));
     }
 
@@ -392,8 +406,9 @@ QStringList parseDnsDetails(const std::vector<uint8_t>& bytes, size_t offset) {
     const uint16_t answerCount = readUint16(bytes, offset + 6);
     const uint16_t authorityCount = readUint16(bytes, offset + 8);
     const uint16_t additionalCount = readUint16(bytes, offset + 10);
-    lines << QStringLiteral("DNS flags: 0x%1").arg(flags, 4, 16, QChar('0')).toUpper()
-          << QStringLiteral("Questions: %1, Answers: %2, Authority: %3, Additional: %4")
+    lines << QCoreApplication::translate("MainWindow", "DNS flags: 0x%1")
+                 .arg(flags, 4, 16, QChar('0')).toUpper()
+          << QCoreApplication::translate("MainWindow", "Questions: %1, Answers: %2, Authority: %3, Additional: %4")
                  .arg(questionCount).arg(answerCount).arg(authorityCount).arg(additionalCount);
 
     size_t position = offset + 12;
@@ -405,7 +420,7 @@ QStringList parseDnsDetails(const std::vector<uint8_t>& bytes, size_t offset) {
         if (position + 4 > bytes.size()) break;
         const uint16_t type = readUint16(bytes, position);
         const uint16_t klass = readUint16(bytes, position + 2);
-        lines << QStringLiteral("Question: %1 %2 class=%3")
+        lines << QCoreApplication::translate("MainWindow", "Question: %1 %2 class=%3")
                      .arg(name).arg(dnsTypeName(type)).arg(klass);
         position += 4;
     }
@@ -423,15 +438,15 @@ QStringList parseDnsDetails(const std::vector<uint8_t>& bytes, size_t offset) {
             const uint16_t length = readUint16(bytes, position + 8);
             position += 10;
             const QString rdata = dnsRdata(bytes, position, type, length);
-            lines << QStringLiteral("%1: %2 %3 ttl=%4 %5")
+            lines << QCoreApplication::translate("MainWindow", "%1: %2 %3 ttl=%4 %5")
                          .arg(section).arg(name).arg(dnsTypeName(type)).arg(ttl).arg(rdata);
             position += length;
         }
     };
 
-    parseSection(answerCount, "Answer");
-    parseSection(authorityCount, "Authority");
-    parseSection(additionalCount, "Additional");
+    parseSection(answerCount, QCoreApplication::translate("MainWindow", "Answer"));
+    parseSection(authorityCount, QCoreApplication::translate("MainWindow", "Authority"));
+    parseSection(additionalCount, QCoreApplication::translate("MainWindow", "Additional"));
     return lines;
 }
 
@@ -459,36 +474,38 @@ void populateDetailTree(QTreeWidget* tree, const PcapCapture::CapturedPacket& ca
     const Packet& packet = captured.packet;
 
     auto* frame = new QTreeWidgetItem(tree);
-    frame->setText(0, "Frame");
+    frame->setText(0, QCoreApplication::translate("MainWindow", "Frame"));
     frame->setText(1, QStringLiteral("%1 bytes").arg(captured.capturedLength));
-    addDetailItem(frame, "Captured length", QString::number(captured.capturedLength), 0, captured.capturedLength);
-    addDetailItem(frame, "Original length", QString::number(captured.originalLength), 0, captured.capturedLength);
+    addDetailItem(frame, QCoreApplication::translate("MainWindow", "Captured length"),
+                  QString::number(captured.capturedLength), 0, captured.capturedLength);
+    addDetailItem(frame, QCoreApplication::translate("MainWindow", "Original length"),
+                  QString::number(captured.originalLength), 0, captured.capturedLength);
 
     if (packet.hasEthernet) {
         auto* ethernet = new QTreeWidgetItem(tree);
-        ethernet->setText(0, "Ethernet");
-        addDetailItem(ethernet, "Destination", formatMac(packet.ethernet.destination), 0, 6);
-        addDetailItem(ethernet, "Source", formatMac(packet.ethernet.source), 6, 6);
-        addDetailItem(ethernet, "EtherType",
+        ethernet->setText(0, QCoreApplication::translate("MainWindow", "Ethernet"));
+        addDetailItem(ethernet, QCoreApplication::translate("MainWindow", "Destination"), formatMac(packet.ethernet.destination), 0, 6);
+        addDetailItem(ethernet, QCoreApplication::translate("MainWindow", "Source"), formatMac(packet.ethernet.source), 6, 6);
+        addDetailItem(ethernet, QCoreApplication::translate("MainWindow", "EtherType"),
                       QStringLiteral("0x%1").arg(packet.ethernet.etherType, 4, 16, QChar('0')).toUpper(),
                       12, 2);
     }
 
     if (packet.hasIPv4) {
         auto* ipv4 = new QTreeWidgetItem(tree);
-        ipv4->setText(0, "IPv4");
-        addDetailItem(ipv4, "Source", formatIPv4(packet.ipv4.sourceAddress), 26, 4);
-        addDetailItem(ipv4, "Destination", formatIPv4(packet.ipv4.destinationAddress), 30, 4);
-        addDetailItem(ipv4, "TTL", QString::number(packet.ipv4.ttl), 22, 1);
-        addDetailItem(ipv4, "Protocol", QString::number(packet.ipv4.protocol), 23, 1);
+        ipv4->setText(0, QCoreApplication::translate("MainWindow", "IPv4"));
+        addDetailItem(ipv4, QCoreApplication::translate("MainWindow", "Source"), formatIPv4(packet.ipv4.sourceAddress), 26, 4);
+        addDetailItem(ipv4, QCoreApplication::translate("MainWindow", "Destination"), formatIPv4(packet.ipv4.destinationAddress), 30, 4);
+        addDetailItem(ipv4, QCoreApplication::translate("MainWindow", "TTL"), QString::number(packet.ipv4.ttl), 22, 1);
+        addDetailItem(ipv4, QCoreApplication::translate("MainWindow", "Protocol"), QString::number(packet.ipv4.protocol), 23, 1);
     }
 
     if (packet.hasIPv6) {
         auto* ipv6 = new QTreeWidgetItem(tree);
-        ipv6->setText(0, "IPv6");
-        addDetailItem(ipv6, "Source", formatIPv6(packet.ipv6.sourceAddress), 22, 16);
-        addDetailItem(ipv6, "Destination", formatIPv6(packet.ipv6.destinationAddress), 38, 16);
-        addDetailItem(ipv6, "Next header", QString::number(packet.ipv6.nextHeader), 20, 1);
+        ipv6->setText(0, QCoreApplication::translate("MainWindow", "IPv6"));
+        addDetailItem(ipv6, QCoreApplication::translate("MainWindow", "Source"), formatIPv6(packet.ipv6.sourceAddress), 22, 16);
+        addDetailItem(ipv6, QCoreApplication::translate("MainWindow", "Destination"), formatIPv6(packet.ipv6.destinationAddress), 38, 16);
+        addDetailItem(ipv6, QCoreApplication::translate("MainWindow", "Next header"), QString::number(packet.ipv6.nextHeader), 20, 1);
     }
 
     if (packet.hasTCP) {
@@ -496,12 +513,12 @@ void populateDetailTree(QTreeWidget* tree, const PcapCapture::CapturedPacket& ca
                                      ? EthernetHeader::SIZE + packet.ipv4.headerLength()
                                      : EthernetHeader::SIZE + IPv6Header::SIZE;
         auto* tcp = new QTreeWidgetItem(tree);
-        tcp->setText(0, "TCP");
-        addDetailItem(tcp, "Source port", QString::number(packet.tcp.sourcePort), tcpOffset, 2);
-        addDetailItem(tcp, "Destination port", QString::number(packet.tcp.destinationPort), tcpOffset + 2, 2);
-        addDetailItem(tcp, "Sequence", QString::number(packet.tcp.sequenceNumber), tcpOffset + 4, 4);
-        addDetailItem(tcp, "Acknowledgement", QString::number(packet.tcp.acknowledgementNumber), tcpOffset + 8, 4);
-        addDetailItem(tcp, "Flags", QStringLiteral("0x%1").arg(packet.tcp.flags, 3, 16, QChar('0')).toUpper(),
+        tcp->setText(0, QCoreApplication::translate("MainWindow", "TCP"));
+        addDetailItem(tcp, QCoreApplication::translate("MainWindow", "Source port"), QString::number(packet.tcp.sourcePort), tcpOffset, 2);
+        addDetailItem(tcp, QCoreApplication::translate("MainWindow", "Destination port"), QString::number(packet.tcp.destinationPort), tcpOffset + 2, 2);
+        addDetailItem(tcp, QCoreApplication::translate("MainWindow", "Sequence"), QString::number(packet.tcp.sequenceNumber), tcpOffset + 4, 4);
+        addDetailItem(tcp, QCoreApplication::translate("MainWindow", "Acknowledgement"), QString::number(packet.tcp.acknowledgementNumber), tcpOffset + 8, 4);
+        addDetailItem(tcp, QCoreApplication::translate("MainWindow", "Flags"), QStringLiteral("0x%1").arg(packet.tcp.flags, 3, 16, QChar('0')).toUpper(),
                       tcpOffset + 12, 2);
     }
 
@@ -510,29 +527,29 @@ void populateDetailTree(QTreeWidget* tree, const PcapCapture::CapturedPacket& ca
                                      ? EthernetHeader::SIZE + packet.ipv4.headerLength()
                                      : EthernetHeader::SIZE + IPv6Header::SIZE;
         auto* udp = new QTreeWidgetItem(tree);
-        udp->setText(0, "UDP");
-        addDetailItem(udp, "Source port", QString::number(packet.udp.sourcePort), udpOffset, 2);
-        addDetailItem(udp, "Destination port", QString::number(packet.udp.destinationPort), udpOffset + 2, 2);
-        addDetailItem(udp, "Length", QString::number(packet.udp.length), udpOffset + 4, 2);
+        udp->setText(0, QCoreApplication::translate("MainWindow", "UDP"));
+        addDetailItem(udp, QCoreApplication::translate("MainWindow", "Source port"), QString::number(packet.udp.sourcePort), udpOffset, 2);
+        addDetailItem(udp, QCoreApplication::translate("MainWindow", "Destination port"), QString::number(packet.udp.destinationPort), udpOffset + 2, 2);
+        addDetailItem(udp, QCoreApplication::translate("MainWindow", "Length"), QString::number(packet.udp.length), udpOffset + 4, 2);
 
         if (packet.udp.sourcePort == 5353 || packet.udp.destinationPort == 5353 ||
             packet.udp.sourcePort == 53 || packet.udp.destinationPort == 53) {
             auto* dns = new QTreeWidgetItem(tree);
-            dns->setText(0, "DNS/mDNS");
+            dns->setText(0, QCoreApplication::translate("MainWindow", "DNS/mDNS"));
             const size_t payloadOffset = udpPayloadOffset(packet);
             const QStringList dnsLines = parseDnsDetails(packet.rawData, payloadOffset);
             for (const QString& line : dnsLines) {
-                addDetailItem(dns, "Record", line, payloadOffset, 1);
+                addDetailItem(dns, QCoreApplication::translate("MainWindow", "Record"), line, payloadOffset, 1);
             }
         }
     }
 
     if (packet.hasARP) {
         auto* arp = new QTreeWidgetItem(tree);
-        arp->setText(0, "ARP");
-        addDetailItem(arp, "Operation", QString::number(packet.arp.opcode), 20, 2);
-        addDetailItem(arp, "Sender IP", formatIPv4(packet.arp.senderIp), 28, 4);
-        addDetailItem(arp, "Target IP", formatIPv4(packet.arp.targetIp), 38, 4);
+        arp->setText(0, QCoreApplication::translate("MainWindow", "ARP"));
+        addDetailItem(arp, QCoreApplication::translate("MainWindow", "Operation"), QString::number(packet.arp.opcode), 20, 2);
+        addDetailItem(arp, QCoreApplication::translate("MainWindow", "Sender IP"), formatIPv4(packet.arp.senderIp), 28, 4);
+        addDetailItem(arp, QCoreApplication::translate("MainWindow", "Target IP"), formatIPv4(packet.arp.targetIp), 38, 4);
     }
 
     tree->expandAll();
@@ -565,7 +582,7 @@ std::vector<uint8_t> tcpPayload(const Packet& packet) {
 QString followStreamText(const std::vector<PcapCapture::CapturedPacket>& records,
                          const PcapCapture::CapturedPacket& selected) {
     if (!selected.packet.hasTCP) {
-        return "Selected packet does not contain TCP.";
+        return QCoreApplication::translate("MainWindow", "Selected packet does not contain TCP.");
     }
 
     const QString selectedSource = sourceAddress(selected.packet);
@@ -652,11 +669,24 @@ public:
         }
         if (role == Qt::BackgroundRole) {
             const QString protocol = protocolName(packet.packet);
-            if (protocol == "TCP") return QColor(35, 70, 90);
-            if (protocol == "UDP") return QColor(35, 75, 55);
-            if (protocol == "ARP") return QColor(90, 65, 35);
-            if (protocol == "IPv6") return QColor(65, 45, 85);
-            return QColor(55, 55, 55);
+            const bool darkTheme =
+                QApplication::palette().color(QPalette::Window).lightness() < 128;
+            if (darkTheme) {
+                if (protocol == "TCP") return QColor(35, 70, 90);
+                if (protocol == "UDP") return QColor(35, 75, 55);
+                if (protocol == "ARP") return QColor(90, 65, 35);
+                if (protocol == "IPv6") return QColor(65, 45, 85);
+                return QColor(55, 55, 55);
+            }
+            if (protocol == "TCP") return QColor(220, 239, 249);
+            if (protocol == "UDP") return QColor(222, 243, 229);
+            if (protocol == "ARP") return QColor(250, 237, 215);
+            if (protocol == "IPv6") return QColor(239, 230, 250);
+            return QColor(245, 245, 245);
+        }
+        if (role == Qt::ForegroundRole &&
+            QApplication::palette().color(QPalette::Window).lightness() >= 128) {
+            return QColor(35, 35, 35);
         }
         if (role != Qt::DisplayRole) {
             return {};
@@ -679,9 +709,27 @@ public:
         if (role != Qt::DisplayRole || orientation != Qt::Horizontal) {
             return {};
         }
-        static const QStringList headers{
-            "No.", "Time", "Source", "Destination", "Protocol", "Length", "Info"};
+        const QStringList headers{
+            QCoreApplication::translate("MainWindow", "No."),
+            QCoreApplication::translate("MainWindow", "Time"),
+            QCoreApplication::translate("MainWindow", "Source"),
+            QCoreApplication::translate("MainWindow", "Destination"),
+            QCoreApplication::translate("MainWindow", "Protocol"),
+            QCoreApplication::translate("MainWindow", "Length"),
+            QCoreApplication::translate("MainWindow", "Info")};
         return section >= 0 && section < headers.size() ? headers[section] : QVariant{};
+    }
+
+    void retranslateHeaders() {
+        emit headerDataChanged(Qt::Horizontal, 0, columnCount() - 1);
+    }
+
+    void refreshAppearance() {
+        if (records->empty()) {
+            return;
+        }
+        emit dataChanged(index(0, 0), index(static_cast<int>(records->size()) - 1, columnCount() - 1),
+                         {Qt::BackgroundRole, Qt::ForegroundRole});
     }
 
     void appendPacket(const PcapCapture::CapturedPacket& packet) {
@@ -787,15 +835,17 @@ protected:
         }
 
         if (!capture.openDevice(deviceName.toStdString(), filterExpression.toStdString())) {
-            emit output(QStringLiteral("ERROR: ") + QString::fromStdString(capture.lastError()));
+            emit output(QCoreApplication::translate("MainWindow", "ERROR: ") +
+                        QString::fromStdString(capture.lastError()));
         } else {
             if (stopRequested.load()) {
                 capture.stopCapture();
             }
             if (!capture.capture(packetCount)) {
-                emit output(QStringLiteral("ERROR: ") + QString::fromStdString(capture.lastError()));
+                emit output(QCoreApplication::translate("MainWindow", "ERROR: ") +
+                            QString::fromStdString(capture.lastError()));
             } else if (capture.isStopRequested()) {
-                emit output(QStringLiteral("Capture stopped."));
+                emit output(QCoreApplication::translate("MainWindow", "Capture stopped."));
             }
 
             const PcapCapture::CaptureStats stats = capture.captureStats();
@@ -820,7 +870,25 @@ private:
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent), ui(new Ui::MainWindow) {
     qRegisterMetaType<PcapCapture::CapturedPacket>("PcapCaptureCapturedPacket");
+
+    QSettings settings(QStringLiteral("NetworkPacket"), QStringLiteral("PacketCaptureAnalyzer"));
+    const bool useTraditionalChinese =
+        settings.value(QStringLiteral("ui/language"), QStringLiteral("en")).toString() ==
+        QStringLiteral("zh_TW");
+    applyTheme(settings.value(QStringLiteral("ui/theme"), QStringLiteral("dark")).toString());
+
     ui->setupUi(this);
+    for (int index = 0; index < ui->protocolFilterComboBox->count(); ++index) {
+        ui->protocolFilterComboBox->setItemData(index, ui->protocolFilterComboBox->itemText(index));
+    }
+    if (useTraditionalChinese) {
+        if (translator.load(QStringLiteral(":/i18n/PacketCaptureAnalyzer_zh_TW.qm"))) {
+            QApplication::installTranslator(&translator);
+            translatorInstalled = true;
+        } else {
+            qWarning("Unable to load Traditional Chinese translations.");
+        }
+    }
 
     packetTableModel = new PacketTableModel(&packetRecords, &bookmarkedPackets, this);
     packetProxyModel = new PacketSortProxyModel(&packetRecords, this);
@@ -856,6 +924,7 @@ MainWindow::MainWindow(QWidget* parent)
 
     connect(ui->refreshDevicesButton, &QPushButton::clicked, this, &MainWindow::refreshDevices);
     connect(ui->startCaptureButton, &QPushButton::clicked, this, &MainWindow::toggleCapture);
+    connect(ui->settingsButton, &QPushButton::clicked, this, &MainWindow::openSettings);
     connect(ui->saveLogButton, &QPushButton::clicked, this, &MainWindow::saveLog);
     connect(ui->savePcapButton, &QPushButton::clicked, this, &MainWindow::savePcap);
     connect(ui->saveCsvButton, &QPushButton::clicked, this, &MainWindow::saveCsv);
@@ -895,7 +964,120 @@ MainWindow::MainWindow(QWidget* parent)
 }
 
 MainWindow::~MainWindow() {
+    if (translatorInstalled) {
+        QApplication::removeTranslator(&translator);
+    }
     delete ui;
+}
+
+void MainWindow::openSettings() {
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Settings"));
+
+    QSettings settings(QStringLiteral("NetworkPacket"), QStringLiteral("PacketCaptureAnalyzer"));
+    QComboBox language;
+    language.addItem(tr("English"), QStringLiteral("en"));
+    language.addItem(tr("繁體中文"), QStringLiteral("zh_TW"));
+    language.setCurrentIndex(
+        std::max(0, language.findData(settings.value(QStringLiteral("ui/language"), QStringLiteral("en")))));
+
+    QComboBox theme;
+    theme.addItem(tr("Dark"), QStringLiteral("dark"));
+    theme.addItem(tr("Light"), QStringLiteral("light"));
+    theme.setCurrentIndex(
+        std::max(0, theme.findData(settings.value(QStringLiteral("ui/theme"), QStringLiteral("dark")))));
+
+    auto* formLayout = new QFormLayout(&dialog);
+    formLayout->addRow(tr("Language:"), &language);
+    formLayout->addRow(tr("Theme:"), &theme);
+
+    auto* buttons = new QDialogButtonBox(
+        QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    buttons->button(QDialogButtonBox::Ok)->setText(tr("OK"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(tr("Cancel"));
+    formLayout->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+
+    const QString selectedLanguage = language.currentData().toString();
+    const QString selectedTheme = theme.currentData().toString();
+    if (selectedLanguage == QStringLiteral("zh_TW")) {
+        if (!translatorInstalled &&
+            !translator.load(QStringLiteral(":/i18n/PacketCaptureAnalyzer_zh_TW.qm"))) {
+            QMessageBox::warning(this, tr("Settings"), tr("Unable to load the selected language."));
+            return;
+        }
+        if (!translatorInstalled) {
+            QApplication::installTranslator(&translator);
+            translatorInstalled = true;
+        }
+    } else if (translatorInstalled) {
+        QApplication::removeTranslator(&translator);
+        translatorInstalled = false;
+    }
+
+    settings.setValue(QStringLiteral("ui/language"), selectedLanguage);
+    settings.setValue(QStringLiteral("ui/theme"), selectedTheme);
+    settings.sync();
+    if (settings.status() != QSettings::NoError) {
+        QMessageBox::warning(this, tr("Settings"), tr("Settings could not be saved."));
+    }
+
+    applyTheme(selectedTheme);
+    ui->statusLabel->setText(tr("Settings updated."));
+    packetTableModel->refreshAppearance();
+    updateStats();
+}
+
+void MainWindow::applyTheme(const QString& theme) {
+    if (theme == QStringLiteral("light")) {
+        QPalette palette = QApplication::style()->standardPalette();
+        palette.setColor(QPalette::Window, QColor(245, 245, 245));
+        palette.setColor(QPalette::WindowText, QColor(32, 32, 32));
+        palette.setColor(QPalette::Base, QColor(255, 255, 255));
+        palette.setColor(QPalette::AlternateBase, QColor(240, 240, 240));
+        palette.setColor(QPalette::Text, QColor(32, 32, 32));
+        palette.setColor(QPalette::Button, QColor(240, 240, 240));
+        palette.setColor(QPalette::ButtonText, QColor(32, 32, 32));
+        palette.setColor(QPalette::Highlight, QColor(45, 120, 200));
+        palette.setColor(QPalette::HighlightedText, QColor(255, 255, 255));
+        palette.setColor(QPalette::PlaceholderText, QColor(120, 120, 120));
+        QApplication::setPalette(palette);
+        return;
+    }
+
+    QPalette palette = QApplication::style()->standardPalette();
+    palette.setColor(QPalette::Window, QColor(45, 45, 45));
+    palette.setColor(QPalette::WindowText, QColor(235, 235, 235));
+    palette.setColor(QPalette::Base, QColor(35, 35, 35));
+    palette.setColor(QPalette::AlternateBase, QColor(48, 48, 48));
+    palette.setColor(QPalette::Text, QColor(235, 235, 235));
+    palette.setColor(QPalette::Button, QColor(53, 53, 53));
+    palette.setColor(QPalette::ButtonText, QColor(235, 235, 235));
+    palette.setColor(QPalette::Highlight, QColor(42, 130, 218));
+    palette.setColor(QPalette::HighlightedText, QColor(255, 255, 255));
+    palette.setColor(QPalette::PlaceholderText, QColor(160, 160, 160));
+    palette.setColor(QPalette::ToolTipBase, QColor(55, 55, 55));
+    palette.setColor(QPalette::ToolTipText, QColor(240, 240, 240));
+    QApplication::setPalette(palette);
+}
+
+void MainWindow::changeEvent(QEvent* event) {
+    if (event->type() == QEvent::LanguageChange && ui) {
+        ui->retranslateUi(this);
+        if (packetTableModel) {
+            packetTableModel->retranslateHeaders();
+            if (ui->packetTableView->currentIndex().isValid()) {
+                showPacketDetails(ui->packetTableView->currentIndex(), QModelIndex());
+            }
+            updateStats();
+        }
+    }
+    QMainWindow::changeEvent(event);
 }
 
 void MainWindow::refreshDevices() {
@@ -910,23 +1092,23 @@ void MainWindow::refreshDevices() {
 
     ui->startCaptureButton->setEnabled(!devices.empty());
     if (devices.empty()) {
-        ui->statusLabel->setText(QStringLiteral("No network devices found."));
+        ui->statusLabel->setText(tr("No network devices found."));
     } else {
-        ui->statusLabel->setText(QStringLiteral("Select a device and start capture."));
+        ui->statusLabel->setText(tr("Select a device and start capture."));
     }
 }
 
 void MainWindow::toggleCapture() {
     if (activeWorker) {
         activeWorker->requestStop();
-        ui->startCaptureButton->setText(QStringLiteral("Stopping..."));
+        ui->startCaptureButton->setText(tr("Stopping..."));
         ui->startCaptureButton->setEnabled(false);
-        ui->statusLabel->setText(QStringLiteral("Stop requested."));
+        ui->statusLabel->setText(tr("Stop requested."));
         return;
     }
 
     if (ui->deviceComboBox->currentIndex() < 0) {
-        ui->statusLabel->setText(QStringLiteral("Select a network device first."));
+        ui->statusLabel->setText(tr("Select a network device first."));
         return;
     }
 
@@ -934,7 +1116,7 @@ void MainWindow::toggleCapture() {
     const int packetCount = ui->captureCountSpinBox->value();
     QString filter = ui->bpfFilterLineEdit->text().trimmed();
     if (filter.isEmpty()) {
-        filter = filterExpression(ui->protocolFilterComboBox->currentText());
+        filter = filterExpression(ui->protocolFilterComboBox->currentData().toString());
     }
     auto* worker = new CaptureWorker(deviceName, packetCount, filter, this);
     activeWorker = worker;
@@ -946,34 +1128,35 @@ void MainWindow::toggleCapture() {
     connect(worker, &QThread::finished, this, [this, worker]() {
         const bool stopRequested = worker->isStopRequested();
         activeWorker = nullptr;
-        ui->startCaptureButton->setText(QStringLiteral("Start Capture"));
+        ui->startCaptureButton->setText(tr("Start Capture"));
         ui->startCaptureButton->setEnabled(ui->deviceComboBox->count() > 0);
         ui->refreshDevicesButton->setEnabled(true);
         ui->deviceComboBox->setEnabled(true);
         ui->captureCountSpinBox->setEnabled(true);
         ui->protocolFilterComboBox->setEnabled(true);
         ui->bpfFilterLineEdit->setEnabled(true);
+        ui->settingsButton->setEnabled(true);
         ui->packetTableView->setSortingEnabled(true);
         ui->packetTableView->sortByColumn(0, Qt::AscendingOrder);
-        ui->statusLabel->setText(stopRequested
-                                     ? QStringLiteral("Capture stopped.")
-                                     : QStringLiteral("Capture finished."));
+        ui->statusLabel->setText(stopRequested ? tr("Capture stopped.")
+                                               : tr("Capture finished."));
         elapsedTimer->stop();
         updateElapsed();
         worker->deleteLater();
     });
 
-    ui->startCaptureButton->setText(QStringLiteral("Stop Capture"));
+    ui->startCaptureButton->setText(tr("Stop Capture"));
     ui->startCaptureButton->setEnabled(true);
     ui->refreshDevicesButton->setEnabled(false);
     ui->deviceComboBox->setEnabled(false);
     ui->captureCountSpinBox->setEnabled(false);
     ui->protocolFilterComboBox->setEnabled(false);
     ui->bpfFilterLineEdit->setEnabled(false);
+    ui->settingsButton->setEnabled(false);
     ui->packetTableView->setSortingEnabled(false);
     ui->captureProgressBar->setMaximum(packetCount);
     ui->captureProgressBar->setValue(0);
-    ui->statusLabel->setText(QStringLiteral("Capturing packets..."));
+    ui->statusLabel->setText(tr("Capturing packets..."));
     captureElapsed.restart();
     elapsedTimer->start(250);
     worker->start();
@@ -983,7 +1166,7 @@ void MainWindow::addPacket(const PcapCapture::CapturedPacket& packet) {
     packetTableModel->appendPacket(packet);
 
     ui->captureProgressBar->setValue(packetRecords.size());
-    ui->statusLabel->setText(QStringLiteral("Captured packet %1 of %2.")
+    ui->statusLabel->setText(tr("Captured packet %1 of %2.")
                                  .arg(packetRecords.size())
                                  .arg(ui->captureProgressBar->maximum()));
     if (ui->autoScrollCheckBox->isChecked()) {
@@ -1049,27 +1232,27 @@ void MainWindow::highlightHexRange() {
 
 void MainWindow::saveLog() {
     if (packetRecords.empty()) {
-        ui->statusLabel->setText(QStringLiteral("No packets to save."));
+        ui->statusLabel->setText(tr("No packets to save."));
         return;
     }
 
     const QString fileName = QFileDialog::getSaveFileName(
         this,
-        QStringLiteral("Save Capture Log"),
+        tr("Save Capture Log"),
         QStringLiteral("capture_log.txt"),
-        QStringLiteral("Text files (*.txt);;All files (*)"));
+        tr("Text files (*.txt);;All files (*)"));
     if (fileName.isEmpty()) {
         return;
     }
 
     QFile file(fileName);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        ui->statusLabel->setText(QStringLiteral("Unable to save capture log."));
+        ui->statusLabel->setText(tr("Unable to save capture log."));
         return;
     }
 
     QTextStream stream(&file);
-    stream << "No.\tTime\tSource\tDestination\tProtocol\tLength\tInfo\n";
+    stream << tr("No.\tTime\tSource\tDestination\tProtocol\tLength\tInfo\n");
     for (size_t i = 0; i < packetRecords.size(); ++i) {
         const PcapCapture::CapturedPacket& packet = packetRecords[i];
         stream << static_cast<qulonglong>(i + 1) << '\t'
@@ -1081,22 +1264,22 @@ void MainWindow::saveLog() {
                << QString::fromStdString(packet.packet.summary()) << '\n';
     }
     file.close();
-    ui->statusLabel->setText(QStringLiteral("Capture log saved."));
+    ui->statusLabel->setText(tr("Capture log saved."));
 }
 
 void MainWindow::savePcap() {
     if (packetRecords.empty()) {
-        ui->statusLabel->setText(QStringLiteral("No packets to save."));
+        ui->statusLabel->setText(tr("No packets to save."));
         return;
     }
 
     const QString fileName = QFileDialog::getSaveFileName(
-        this, "Save PCAP", "capture.pcap", "PCAP files (*.pcap);;All files (*)");
+        this, tr("Save PCAP"), "capture.pcap", tr("PCAP files (*.pcap);;All files (*)"));
     if (fileName.isEmpty()) return;
 
     QFile file(fileName);
     if (!file.open(QIODevice::WriteOnly)) {
-        ui->statusLabel->setText(QStringLiteral("Unable to save PCAP."));
+        ui->statusLabel->setText(tr("Unable to save PCAP."));
         return;
     }
 
@@ -1116,27 +1299,27 @@ void MainWindow::savePcap() {
                             static_cast<int>(packet.packet.rawData.size()));
     }
     file.close();
-    ui->statusLabel->setText(QStringLiteral("PCAP saved."));
+    ui->statusLabel->setText(tr("PCAP saved."));
 }
 
 void MainWindow::saveCsv() {
     if (packetRecords.empty()) {
-        ui->statusLabel->setText(QStringLiteral("No packets to save."));
+        ui->statusLabel->setText(tr("No packets to save."));
         return;
     }
 
     const QString fileName = QFileDialog::getSaveFileName(
-        this, "Save CSV", "capture.csv", "CSV files (*.csv);;All files (*)");
+        this, tr("Save CSV"), "capture.csv", tr("CSV files (*.csv);;All files (*)"));
     if (fileName.isEmpty()) return;
 
     QFile file(fileName);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        ui->statusLabel->setText(QStringLiteral("Unable to save CSV."));
+        ui->statusLabel->setText(tr("Unable to save CSV."));
         return;
     }
 
     QTextStream stream(&file);
-    stream << "No.,Time,Source,Destination,Protocol,Length,Info\n";
+    stream << tr("No.,Time,Source,Destination,Protocol,Length,Info\n");
     for (size_t i = 0; i < packetRecords.size(); ++i) {
         const PcapCapture::CapturedPacket& packet = packetRecords[i];
         stream << i + 1 << ','
@@ -1148,25 +1331,25 @@ void MainWindow::saveCsv() {
                << csvEscape(QString::fromStdString(packet.packet.summary())) << '\n';
     }
     file.close();
-    ui->statusLabel->setText(QStringLiteral("CSV saved."));
+    ui->statusLabel->setText(tr("CSV saved."));
 }
 
 void MainWindow::applyDisplayFilter() {
     packetProxyModel->setFilterText(ui->displayFilterLineEdit->text());
-    ui->statusLabel->setText(QStringLiteral("Display filter applied."));
+    ui->statusLabel->setText(tr("Display filter applied."));
 }
 
 void MainWindow::findNext() {
     const QString searchText = ui->searchLineEdit->text();
     if (searchText.isEmpty()) {
-        ui->statusLabel->setText(QStringLiteral("Enter text to search."));
+        ui->statusLabel->setText(tr("Enter text to search."));
         return;
     }
 
     const int rowCount = packetProxyModel->rowCount();
     const int columnCount = packetProxyModel->columnCount();
     if (rowCount == 0) {
-        ui->statusLabel->setText(QStringLiteral("No packets to search."));
+        ui->statusLabel->setText(tr("No packets to search."));
         return;
     }
 
@@ -1187,17 +1370,17 @@ void MainWindow::findNext() {
         if (index.data(Qt::DisplayRole).toString().contains(searchText, Qt::CaseInsensitive)) {
             ui->packetTableView->setCurrentIndex(index);
             ui->packetTableView->selectRow(row);
-            ui->statusLabel->setText(QStringLiteral("Search result selected."));
+            ui->statusLabel->setText(tr("Search result selected."));
             return;
         }
     }
 
-    ui->statusLabel->setText(QStringLiteral("Search text not found."));
+    ui->statusLabel->setText(tr("Search text not found."));
 }
 
 void MainWindow::updateElapsed() {
     const qint64 elapsedSeconds = captureElapsed.elapsed() / 1000;
-    ui->elapsedLabel->setText(QStringLiteral("Elapsed: %1s").arg(elapsedSeconds));
+    ui->elapsedLabel->setText(tr("Elapsed: %1s").arg(elapsedSeconds));
 }
 
 void MainWindow::captureStats(int received, int dropped, int interfaceDropped) {
@@ -1224,7 +1407,7 @@ void MainWindow::updateStats() {
     }
 
     ui->captureStatsLabel->setText(
-        QStringLiteral("Packets: %1 | Dropped: %2 | pps: %3 | B/s: %4 | %5")
+        tr("Packets: %1 | Dropped: %2 | pps: %3 | B/s: %4 | %5")
             .arg(packetRecords.size())
             .arg(capturedPacketsDropped)
             .arg(packetsPerSecond)
@@ -1235,7 +1418,7 @@ void MainWindow::updateStats() {
 void MainWindow::followStream() {
     const QModelIndex current = ui->packetTableView->currentIndex();
     if (!current.isValid()) {
-        ui->statusLabel->setText(QStringLiteral("Select a TCP packet first."));
+        ui->statusLabel->setText(tr("Select a TCP packet first."));
         return;
     }
 
@@ -1268,12 +1451,12 @@ void MainWindow::showContextMenu(const QPoint& position) {
     ui->packetTableView->setCurrentIndex(current);
 
     QMenu menu(this);
-    QAction* copyAction = menu.addAction("Copy Row");
-    QAction* sourceAction = menu.addAction("Filter by Source");
-    QAction* destinationAction = menu.addAction("Filter by Destination");
-    QAction* protocolAction = menu.addAction("Filter by Protocol");
-    QAction* streamAction = menu.addAction("Follow TCP Stream");
-    QAction* bookmarkAction = menu.addAction("Toggle Bookmark");
+    QAction* copyAction = menu.addAction(tr("Copy Row"));
+    QAction* sourceAction = menu.addAction(tr("Filter by Source"));
+    QAction* destinationAction = menu.addAction(tr("Filter by Destination"));
+    QAction* protocolAction = menu.addAction(tr("Filter by Protocol"));
+    QAction* streamAction = menu.addAction(tr("Follow TCP Stream"));
+    QAction* bookmarkAction = menu.addAction(tr("Toggle Bookmark"));
 
     connect(copyAction, &QAction::triggered, this, &MainWindow::copySelected);
     connect(sourceAction, &QAction::triggered, this, &MainWindow::filterBySelectedSource);

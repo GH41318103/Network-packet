@@ -8,7 +8,7 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Widgets)
+find_package(Qt6 REQUIRED COMPONENTS Widgets LinguistTools)
 
 set(NPCAP_SDK_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/Npcap-SDK/Include" CACHE PATH "Npcap SDK include directory")
 
@@ -25,3 +25,7 @@ target_include_directories(PacketCaptureQt PRIVATE
 )
 
 target_link_libraries(PacketCaptureQt PRIVATE Qt6::Widgets)
+
+qt_add_translations(PacketCaptureQt
+    TS_FILES translations/PacketCaptureAnalyzer_zh_TW.ts
+)

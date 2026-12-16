@@ -21,6 +21,7 @@ IPv4、IPv6、TCP、UDP、ARP 解析，以及基本 DNS/mDNS 解碼。
 - Packet/秒、Bytes/秒、Protocol 統計與 dropped packet 統計
 - 匯出文字、CSV 或 PCAP
 - 搜尋、Auto-scroll、右鍵 Copy/Filter/Follow
+- Settings：切換繁體中文／英文介面與淺色／深色主題
 
 ## 系統需求
 
@@ -104,6 +105,7 @@ C:\Qt\6.8.3\mingw_64\bin\windeployqt.exe `
 6. 選取封包後查看 Detail 與 Hex。
 7. 選取 TCP 封包後使用 **Follow Stream**。
 8. 使用 **Save PCAP**、**Save CSV** 或 **Save Log** 匯出。
+9. 點選左下角 **Settings** 切換介面語言與主題顏色。
 
 ### Capture Filter
 
