@@ -17,6 +17,8 @@ Packet Capture Analyzer 是一款以 C++、Qt 6 和 CMake 開發的 Windows 桌�
 
 前往 [GitHub Releases](https://github.com/GH41318103/Network-packet/releases) 下載 Windows x64 發行包。解壓縮 ZIP 後，執行 `PacketCaptureQt.exe`；程式檔案、Qt DLL 與 plugins 必須維持在同一資料夾。
 
+並且要去把Npcap file下載  wpcap.dll 和 Packet.dll 放在下載好的 Releases 同個file
+
 ## 系統需求
 
 - Windows 10/11 64-bit
