@@ -1156,6 +1156,7 @@ void MainWindow::toggleCapture() {
     ui->packetTableView->setSortingEnabled(false);
     ui->captureProgressBar->setMaximum(packetCount);
     ui->captureProgressBar->setValue(0);
+    packetsCapturedThisRun = 0;
     ui->statusLabel->setText(tr("Capturing packets..."));
     captureElapsed.restart();
     elapsedTimer->start(250);
@@ -1164,10 +1165,11 @@ void MainWindow::toggleCapture() {
 
 void MainWindow::addPacket(const PcapCapture::CapturedPacket& packet) {
     packetTableModel->appendPacket(packet);
+    ++packetsCapturedThisRun;
 
-    ui->captureProgressBar->setValue(packetRecords.size());
+    ui->captureProgressBar->setValue(packetsCapturedThisRun);
     ui->statusLabel->setText(tr("Captured packet %1 of %2.")
-                                 .arg(packetRecords.size())
+                                 .arg(packetsCapturedThisRun)
                                  .arg(ui->captureProgressBar->maximum()));
     if (ui->autoScrollCheckBox->isChecked()) {
         ui->packetTableView->scrollToBottom();

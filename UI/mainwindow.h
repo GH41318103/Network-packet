@@ -63,6 +63,7 @@ private:
     QSet<int> bookmarkedPackets;
     QTranslator translator;
     bool translatorInstalled = false;
+    int packetsCapturedThisRun = 0;
     int capturedPacketsReceived = 0;
     int capturedPacketsDropped = 0;
 };
