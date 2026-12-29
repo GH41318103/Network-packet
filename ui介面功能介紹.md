@@ -102,7 +102,7 @@ icmp or arp
 | 欄位 | 說明 |
 | --- | --- |
 | No. | 封包編號 |
-| Time | 封包擷取時間 |
+| Time | 封包擷取的日期與時間（本機時區） |
 | Source | 來源 IP 或 MAC 位址 |
 | Destination | 目的 IP 或 MAC 位址 |
 | Protocol | 判定出的主要協定 |
@@ -216,9 +216,9 @@ tcp, udp, dns
 
 ### Open PCAP
 
-- 開啟既有的 `.pcap` 檔，取代目前的封包列表；擷取中無法使用。
+- 開啟既有的 `.pcap` 或 `.pcapng` 檔，取代目前的封包列表；擷取中無法使用。
 - 若擷取到的封包尚未存成 PCAP，會先詢問是否捨棄。
-- 不支援 PCAPNG，請先用 Wireshark 轉存為 PCAP。
+- 儲存時一律使用 PCAP；若檔案內含不同連結類型的介面，則無法存成單一 PCAP。
 - 最多載入 200,000 個封包或 512 MB，超過時會提示。
 
 ### Save PCAP

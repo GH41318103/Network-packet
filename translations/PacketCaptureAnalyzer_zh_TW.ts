@@ -676,8 +676,8 @@
     </message>
     <message>
         <location filename="../UI/mainwindow.cpp"/>
-        <source>PCAP files (*.pcap *.cap);;All files (*)</source>
-        <translation>PCAP 檔案 (*.pcap *.cap);;所有檔案 (*)</translation>
+        <source>Capture files (*.pcap *.pcapng *.cap);;All files (*)</source>
+        <translation>擷取檔 (*.pcap *.pcapng *.cap);;所有檔案 (*)</translation>
     </message>
     <message>
         <location filename="../UI/mainwindow.cpp"/>
@@ -696,13 +696,8 @@
     </message>
     <message>
         <location filename="../UI/mainwindow.cpp"/>
-        <source>PCAPNG files are not supported. Save the capture in PCAP format first, for example with Save As in Wireshark.</source>
-        <translation>不支援 PCAPNG 檔案。請先轉存為 PCAP 格式，例如使用 Wireshark 的「另存新檔」。</translation>
-    </message>
-    <message>
-        <location filename="../UI/mainwindow.cpp"/>
-        <source>The file is not a PCAP capture.</source>
-        <translation>這不是 PCAP 擷取檔。</translation>
+        <source>The file is not a PCAP or PCAPNG capture.</source>
+        <translation>這不是 PCAP 或 PCAPNG 擷取檔。</translation>
     </message>
     <message>
         <location filename="../UI/mainwindow.cpp"/>

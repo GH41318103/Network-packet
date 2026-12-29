@@ -21,6 +21,6 @@ struct ImportResult {
     QString warning; // Only part of the file was read.
 };
 
-// Reads a classic PCAP file in either byte order, with microsecond or nanosecond
-// timestamps. Does not need Npcap.
-ImportResult readPcap(QIODevice& device, const ImportLimits& limits = {});
+// Reads PCAP and PCAPNG files, detecting the format from the content.
+// Timestamps are reduced to microseconds. Does not need Npcap.
+ImportResult readCapture(QIODevice& device, const ImportLimits& limits = {});

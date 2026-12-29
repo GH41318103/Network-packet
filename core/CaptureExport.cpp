@@ -31,7 +31,7 @@ bool finish(QTextStream& stream) {
 QString formatTime(const CapturedPacket& packet) {
     const qint64 milliseconds = packet.timestampSeconds * 1000 +
                                 packet.timestampMicroseconds / 1000;
-    return QDateTime::fromMSecsSinceEpoch(milliseconds).toString(QStringLiteral("HH:mm:ss.zzz"));
+    return QDateTime::fromMSecsSinceEpoch(milliseconds).toString(QStringLiteral("yyyy-MM-dd HH:mm:ss.zzz"));
 }
 
 bool writeLog(QIODevice& device, const std::vector<CapturedPacket>& packets) {

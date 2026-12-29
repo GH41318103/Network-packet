@@ -397,7 +397,7 @@ protected:
         switch (left.column()) {
         case 0:
             return left.row() < right.row();
-        case 1: // The displayed time has no date, so compare the full timestamps.
+        case 1: // Compare the timestamps, which are more precise than the displayed time.
             return std::tie(leftPacket.timestampSeconds, leftPacket.timestampMicroseconds) <
                    std::tie(rightPacket.timestampSeconds, rightPacket.timestampMicroseconds);
         case 5:
@@ -525,6 +525,7 @@ MainWindow::MainWindow(QWidget* parent)
     ui->packetTableView->setSelectionBehavior(QAbstractItemView::SelectRows);
     ui->packetTableView->setSelectionMode(QAbstractItemView::SingleSelection);
     ui->packetTableView->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    ui->packetTableView->sortByColumn(0, Qt::AscendingOrder); // The default is descending.
     ui->packetTableView->setSortingEnabled(true);
     ui->packetTableView->setAlternatingRowColors(true);
     ui->packetTableView->setWordWrap(false);
@@ -920,7 +921,7 @@ void MainWindow::openPcap() {
         return;
     }
     const QString fileName = QFileDialog::getOpenFileName(
-        this, tr("Open PCAP"), {}, tr("PCAP files (*.pcap *.cap);;All files (*)"));
+        this, tr("Open PCAP"), {}, tr("Capture files (*.pcap *.pcapng *.cap);;All files (*)"));
     if (fileName.isEmpty()) {
         return;
     }
@@ -929,7 +930,7 @@ void MainWindow::openPcap() {
     QFile file(fileName);
     ImportResult result;
     if (file.open(QIODevice::ReadOnly)) {
-        result = readPcap(file);
+        result = readCapture(file);
     } else {
         result.error = file.errorString();
     }

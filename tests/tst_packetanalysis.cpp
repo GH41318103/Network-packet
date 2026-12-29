@@ -158,8 +158,52 @@ QByteArray pcapRecord(uint32_t seconds, uint32_t fraction, const Bytes& data, bo
 ImportResult import(QByteArray data, const ImportLimits& limits = {}) {
     QBuffer buffer(&data);
     buffer.open(QIODevice::ReadOnly);
-    return readPcap(buffer, limits);
+    return readCapture(buffer, limits);
 }
+
+QByteArray u16(uint16_t value, bool bigEndian) {
+    QByteArray bytes(2, 0);
+    bigEndian ? qToBigEndian(value, bytes.data()) : qToLittleEndian(value, bytes.data());
+    return bytes;
+}
+
+QByteArray padded(QByteArray data) {
+    return data.append(QByteArray((4 - data.size() % 4) % 4, 0));
+}
+
+QByteArray toQt(const Bytes& data) {
+    return QByteArray(reinterpret_cast<const char*>(data.data()), static_cast<qsizetype>(data.size()));
+}
+
+QByteArray block(uint32_t type, const QByteArray& body, bool bigEndian = false) {
+    const QByteArray length = u32(static_cast<uint32_t>(padded(body).size() + 12), bigEndian);
+    return u32(type, bigEndian) + length + padded(body) + length;
+}
+
+QByteArray sectionBlock(bool bigEndian = false) {
+    return block(0x0A0D0D0A, u32(0x1A2B3C4D, bigEndian) + u16(1, bigEndian) + u16(0, bigEndian) +
+                                 QByteArray(8, '\xFF'), bigEndian);
+}
+
+QByteArray option(uint16_t code, const QByteArray& value, bool bigEndian = false) {
+    return u16(code, bigEndian) + u16(static_cast<uint16_t>(value.size()), bigEndian) + padded(value);
+}
+
+QByteArray interfaceBlock(uint16_t linkType, const QByteArray& options = {}, bool bigEndian = false,
+                          uint32_t snapshotLength = 0) {
+    return block(1, u16(linkType, bigEndian) + QByteArray(2, 0) + u32(snapshotLength, bigEndian) +
+                        options, bigEndian);
+}
+
+QByteArray enhancedPacket(uint32_t interface, uint64_t timestamp, const Bytes& data,
+                          const QByteArray& options = {}, bool bigEndian = false) {
+    const uint32_t size = static_cast<uint32_t>(data.size());
+    return block(6, u32(interface, bigEndian) + u32(static_cast<uint32_t>(timestamp >> 32), bigEndian) +
+                        u32(static_cast<uint32_t>(timestamp), bigEndian) + u32(size, bigEndian) +
+                        u32(size + 10, bigEndian) + padded(toQt(data)) + options, bigEndian);
+}
+
+const Bytes sampleFrame = ethernet(0x0800) + ipv4(17, udp(1, 53, text("abc"))); // 45 bytes
 
 } // namespace
 
@@ -386,6 +430,14 @@ private slots:
                  QString("> firstsecond"));
     }
 
+    void formatsTimeWithDate() {
+        CapturedPacket packet;
+        const QDateTime time(QDate(2024, 3, 5), QTime(7, 8, 9)); // Local time
+        packet.timestampSeconds = time.toSecsSinceEpoch();
+        packet.timestampMicroseconds = 45999;
+        QCOMPARE(formatTime(packet), QString("2024-03-05 07:08:09.045"));
+    }
+
     void exportsPcap() {
         const std::vector<CapturedPacket> packets{segment(true, 1, "abc"), segment(true, 4, "d")};
         QBuffer buffer;
@@ -468,12 +520,12 @@ private slots:
 
     void importRejectsOtherFiles() {
         for (const QByteArray& data : {QByteArray(), QByteArray("abc"), QByteArray(100, 'x'),
+                                       QByteArray("\x0A\x0D\x0D\x0A", 4),
                                        QByteArray("\x0A\x0D\x0D\x0A", 4) + QByteArray(40, 0)}) {
             const ImportResult result = import(data);
             QVERIFY(!result.error.isEmpty());
             QVERIFY(result.packets.empty());
         }
-        QVERIFY(import(QByteArray("\x0A\x0D\x0D\x0A", 4)).error.contains("PCAPNG"));
         const ImportResult empty = import(pcapHeader(0xA1B2C3D4, 1, false));
         QVERIFY(empty.error.isEmpty() && empty.warning.isEmpty() && empty.packets.empty());
     }
@@ -502,6 +554,140 @@ private slots:
             QCOMPARE(result.packets.size(), size_t(2));
             QVERIFY(!result.warning.isEmpty());
         }
+    }
+
+    void importsPcapng_data() {
+        QTest::addColumn<bool>("bigEndian");
+        QTest::newRow("little endian") << false;
+        QTest::newRow("big endian") << true;
+    }
+
+    void importsPcapng() {
+        QFETCH(bool, bigEndian);
+        const ImportResult result = import(
+            sectionBlock(bigEndian) + block(0x0BAD, "unknown", bigEndian) +
+            interfaceBlock(1, option(2, "eth0", bigEndian) + option(0, {}, bigEndian), bigEndian) +
+            enhancedPacket(0, 1700000000123456ULL, sampleFrame, option(1, "comment", bigEndian), bigEndian) +
+            block(5, QByteArray(12, 0), bigEndian));
+        QCOMPARE(result.error + result.warning, QString());
+        QCOMPARE(result.packets.size(), size_t(1));
+        const CapturedPacket& packet = result.packets[0];
+        QCOMPARE(packet.packet.rawData, sampleFrame);
+        QCOMPARE(packet.packet.udp.destinationPort, uint16_t(53));
+        QCOMPARE(packet.timestampSeconds, 1700000000LL);
+        QCOMPARE(packet.timestampMicroseconds, 123456L);
+        QCOMPARE(packet.capturedLength, 45u);
+        QCOMPARE(packet.originalLength, 55u);
+    }
+
+    void pcapngTimestampResolution_data() {
+        QTest::addColumn<int>("resolution");
+        QTest::addColumn<qulonglong>("timestamp");
+        QTest::newRow("seconds") << 0 << 1700000000ULL;
+        QTest::newRow("milliseconds") << 3 << 1700000000250ULL;
+        QTest::newRow("nanoseconds") << 9 << 1700000000250000999ULL;
+        QTest::newRow("binary") << (0x80 | 10) << (1700000000ULL << 10) + 256;
+        QTest::newRow("binary fine") << (0x80 | 33) << (1700000000ULL << 33) + (1ULL << 31);
+    }
+
+    void pcapngTimestampResolution() {
+        QFETCH(int, resolution);
+        QFETCH(qulonglong, timestamp);
+        const ImportResult result = import(
+            sectionBlock() + interfaceBlock(1, option(9, QByteArray(1, static_cast<char>(resolution)))) +
+            enhancedPacket(0, timestamp, sampleFrame));
+        QCOMPARE(result.packets.size(), size_t(1));
+        QCOMPARE(result.packets[0].timestampSeconds, 1700000000LL);
+        QCOMPARE(result.packets[0].timestampMicroseconds, resolution == 0 ? 0L : 250000L);
+    }
+
+    void pcapngFineResolutionDoesNotOverflow() {
+        for (const int resolution : {18, 19, 0x80 | 63}) {
+            const uint64_t half = resolution == 18   ? 500000000000000000ULL
+                                  : resolution == 19 ? 5000000000000000000ULL
+                                                     : 1ULL << 62;
+            const ImportResult result = import(
+                sectionBlock() + interfaceBlock(1, option(9, QByteArray(1, static_cast<char>(resolution)))) +
+                enhancedPacket(0, half, sampleFrame));
+            QCOMPARE(result.packets.size(), size_t(1));
+            QCOMPARE(result.packets[0].timestampMicroseconds, 500000L);
+        }
+    }
+
+    void pcapngTimestampOffset() {
+        const QByteArray offset = u32(static_cast<uint32_t>(-100), false) + QByteArray(4, '\xFF');
+        const ImportResult result = import(sectionBlock() + interfaceBlock(1, option(14, offset)) +
+                                           enhancedPacket(0, 1000000000, sampleFrame));
+        QCOMPARE(result.packets.size(), size_t(1));
+        QCOMPARE(result.packets[0].timestampSeconds, 900LL);
+    }
+
+    void pcapngInterfacesAndSections() {
+        const Bytes loopback = Bytes{2, 0, 0, 0} + ipv4(17, udp(1, 53));
+        const ImportResult result = import(
+            sectionBlock() + interfaceBlock(1) + interfaceBlock(0) + enhancedPacket(1, 1, loopback) +
+            enhancedPacket(0, 2, sampleFrame) +
+            // A new section starts over, and may use another byte order.
+            sectionBlock(true) + interfaceBlock(101, {}, true) +
+            enhancedPacket(0, 3, ipv4(17, udp(1, 53)), {}, true));
+        QCOMPARE(result.error + result.warning, QString());
+        QCOMPARE(result.packets.size(), size_t(3));
+        for (const CapturedPacket& packet : result.packets) QVERIFY(packet.packet.hasUDP);
+        QCOMPARE(result.packets[0].packet.linkType, 0);
+        QCOMPARE(result.packets[1].packet.linkType, 1);
+        QCOMPARE(result.packets[2].packet.linkType, 101);
+
+        // Interfaces of an earlier section are not valid in the next one.
+        QVERIFY(!import(sectionBlock() + interfaceBlock(1) + sectionBlock() +
+                        enhancedPacket(0, 1, sampleFrame)).warning.isEmpty());
+    }
+
+    void pcapngOlderPacketBlocks() {
+        const QByteArray data = toQt(sampleFrame);
+        const ImportResult result = import(
+            sectionBlock() + interfaceBlock(1, {}, false, 45) +
+            block(3, u32(45, false) + data) +             // Simple packet, padded
+            block(3, u32(1000, false) + data) +           // Cut to the snapshot length
+            block(2, u16(0, false) + u16(7, false) + u32(0, false) + u32(5000001, false) +
+                         u32(45, false) + u32(45, false) + data));
+        QCOMPARE(result.error + result.warning, QString());
+        QCOMPARE(result.packets.size(), size_t(3));
+        for (const CapturedPacket& packet : result.packets) {
+            QCOMPARE(packet.packet.rawData, sampleFrame);
+        }
+        QCOMPARE(result.packets[1].originalLength, 1000u);
+        QCOMPARE(result.packets[2].timestampSeconds, 5LL);
+        QCOMPARE(result.packets[2].timestampMicroseconds, 1L);
+    }
+
+    void pcapngKeepsPacketsBeforeDamage() {
+        const QByteArray start = sectionBlock() + interfaceBlock(1) + enhancedPacket(0, 1, sampleFrame);
+        for (const QByteArray& next : {enhancedPacket(0, 2, sampleFrame), block(0x0BAD, QByteArray(40, 0)),
+                                       interfaceBlock(1), sectionBlock()}) {
+            for (qsizetype length = 1; length < next.size(); ++length) {
+                const ImportResult result = import(start + next.left(length));
+                QCOMPARE(result.packets.size(), size_t(1));
+                QVERIFY(result.error.isEmpty() && !result.warning.isEmpty());
+            }
+        }
+
+        // Corrupting any single byte must neither crash nor hang.
+        const QByteArray file = start + enhancedPacket(0, 2, sampleFrame);
+        for (qsizetype i = 0; i < file.size(); ++i) {
+            for (const char value : {'\0', '\x7F', '\xFF'}) {
+                QByteArray corrupt = file;
+                corrupt[i] = value;
+                QVERIFY(import(corrupt).packets.size() <= 2);
+            }
+        }
+    }
+
+    void pcapngHonorsLimits() {
+        QByteArray file = sectionBlock() + interfaceBlock(1);
+        for (int i = 0; i < 3; ++i) file += enhancedPacket(0, i, sampleFrame);
+        QVERIFY(import(file, {3, 135}).warning.isEmpty());
+        QCOMPARE(import(file, {2, 1000}).packets.size(), size_t(2));
+        QCOMPARE(import(file, {10, 134}).packets.size(), size_t(2));
     }
 
     void statisticsAccumulate() {

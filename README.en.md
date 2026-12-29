@@ -119,7 +119,7 @@ The Npcap runtime is not bundled with the release ZIP. Install it from the
 6. Select a packet to view Detail and Hex.
 7. Use **Follow Stream** for a selected TCP packet.
 8. Use **Save PCAP**, **Save CSV**, or **Save Log** to export data.
-9. Use **Open PCAP** to inspect an existing capture. Npcap is not required for this.
+9. Use **Open PCAP** to inspect an existing PCAP or PCAPNG capture. Npcap is not required for this.
 9. Use **Settings** in the lower-left corner to change the interface language and theme.
 
 ### Capture Filter
@@ -211,7 +211,9 @@ tcp, udp, dns
   segment is skipped.
 - IP fragments are not reassembled; fragments after the first are shown as IPv4 only.
 - PCAP export uses classic PCAP format with microsecond timestamps.
-- PCAPNG files cannot be opened. At most 200,000 packets or 512 MB are loaded from a file.
+- PCAP and PCAPNG files can be opened, but only PCAP can be saved. PCAPNG comments and name
+  resolution data are not shown, and compressed files are not supported.
+- At most 200,000 packets or 512 MB are loaded from a file.
 - Capture statistics depend on the installed Npcap/WinPcap runtime.
 
 ## Troubleshooting
