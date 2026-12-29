@@ -649,5 +649,15 @@
         <source>Toggle Bookmark</source>
         <translation>切換書籤</translation>
     </message>
+    <message>
+        <location filename="../UI/mainwindow.cpp"/>
+        <source>The packets come from interfaces with different link types and cannot be saved in one PCAP file. Clear the list and capture from one interface.</source>
+        <translation>這些封包來自不同連結層類型的介面，無法存成同一個 PCAP 檔。請清除列表後，只從單一介面重新擷取。</translation>
+    </message>
+    <message>
+        <location filename="../UI/mainwindow.cpp"/>
+        <source>Npcap is not available. Install it from https://npcap.com and click Refresh Devices.</source>
+        <translation>無法使用 Npcap。請從 https://npcap.com 安裝，再按「重新整理介面」。</translation>
+    </message>
 </context>
 </TS>

@@ -73,6 +73,14 @@ The executable is created at:
 build\PacketCaptureQt.exe
 ```
 
+Run the unit tests:
+
+```powershell
+ctest --test-dir build --output-on-failure
+```
+
+Pass `-DBUILD_TESTING=OFF` when configuring to skip them.
+
 ## Deploy Qt Runtime Files
 
 Run `windeployqt` after a Release build:
@@ -96,7 +104,7 @@ If no network devices appear:
 
 1. Install Npcap or WinPcap-compatible runtime.
 2. Run the application as Administrator.
-3. Confirm `packet.dll` and `wpcap.dll` can be found.
+3. The default Npcap options are sufficient; do not copy `Packet.dll` or `wpcap.dll` manually.
 
 The Npcap runtime is not bundled with the release ZIP. Install it from the
 [official Npcap website](https://npcap.com/#download).
@@ -228,7 +236,7 @@ Run `windeployqt` and keep the Qt DLLs/plugins next to `PacketCaptureQt.exe`.
 
 - Install Npcap runtime.
 - Run as Administrator.
-- Confirm `packet.dll` and `wpcap.dll` are available.
+- Confirm `C:\Windows\System32\Npcap` contains `Packet.dll` and `wpcap.dll`; reinstall Npcap if it does not.
 
 ### CMake Tools does not show GCC 13.1
 

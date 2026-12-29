@@ -1,5 +1,6 @@
 #pragma once
 
+#include "CaptureStatistics.h"
 #include "PcapCapture.h"
 
 #include <QElapsedTimer>
@@ -38,7 +39,10 @@ private:
     void applyDisplayFilter();
     void findNext();
     void updateElapsed();
-    void addPacket(const PcapCapture::CapturedPacket& packet);
+    void flushPackets();
+    void clearPackets();
+    void captureFinished();
+    qint64 elapsedMilliseconds() const;
     void showPacketDetails(const QModelIndex& current, const QModelIndex& previous);
     void highlightHexRange();
     void followStream();
@@ -50,13 +54,15 @@ private:
     void filterBySelectedProtocol();
     void updateStats();
     void captureStats(int received, int dropped, int interfaceDropped);
-    void appendCaptureOutput(const QString& text);
     void changeEvent(QEvent* event) override;
 
     Ui::MainWindow* ui;
     CaptureWorker* activeWorker = nullptr;
     QTimer* elapsedTimer = nullptr;
+    QTimer* flushTimer = nullptr;
     QElapsedTimer captureElapsed;
+    qint64 finishedElapsedMs = 0;
+    CaptureStatistics statistics;
     std::vector<PcapCapture::CapturedPacket> packetRecords;
     PacketTableModel* packetTableModel = nullptr;
     PacketSortProxyModel* packetProxyModel = nullptr;
@@ -64,6 +70,5 @@ private:
     QTranslator translator;
     bool translatorInstalled = false;
     int packetsCapturedThisRun = 0;
-    int capturedPacketsReceived = 0;
     int capturedPacketsDropped = 0;
 };

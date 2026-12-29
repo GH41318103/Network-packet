@@ -7,6 +7,7 @@ class IPv4Header {
 public:
     uint8_t version = 0;
     uint8_t ihl = 0;
+    uint16_t totalLength = 0;
     uint8_t ttl = 0;
     uint8_t protocol = 0;
     uint32_t sourceAddress = 0;
@@ -25,6 +26,7 @@ public:
         if (header.ihl < 5 || length < header.ihl * 4) {
             return header;
         }
+        header.totalLength = static_cast<uint16_t>(data[2] << 8 | data[3]);
         header.ttl = data[8];
         header.protocol = data[9];
         header.sourceAddress = parseAddress(data + 12);

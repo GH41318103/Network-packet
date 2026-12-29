@@ -72,6 +72,14 @@ cmake --build build --config Release --parallel
 build\PacketCaptureQt.exe
 ```
 
+執行單元測試：
+
+```powershell
+ctest --test-dir build --output-on-failure
+```
+
+若不需要測試，可在設定時加上 `-DBUILD_TESTING=OFF`。
+
 ## 部署 Qt Runtime
 
 Release 建置後執行 `windeployqt`：
@@ -93,7 +101,7 @@ C:\Qt\6.8.3\mingw_64\bin\windeployqt.exe `
 
 1. 安裝 Npcap 或相容的 WinPcap runtime。
 2. 使用 Administrator 執行。
-3. 確認 `packet.dll` 與 `wpcap.dll` 可被找到。
+3. 使用 Npcap 預設選項安裝即可，不需要手動複製 `Packet.dll` 或 `wpcap.dll`。
 
 ## 使用方式
 
@@ -172,6 +180,13 @@ tcp, udp, dns
 |   |-- mainwindow.cpp
 |   |-- mainwindow.h
 |   `-- mainwindow.ui
+|-- core/
+|   |-- CaptureStatistics.h
+|   |-- PacketAnalysis.cpp
+|   `-- PacketAnalysis.h
+|-- tests/
+|   |-- CMakeLists.txt
+|   `-- tst_packetanalysis.cpp
 |-- include/
 |   |-- PcapCapture.h
 |   |-- PacketParser.h
@@ -186,8 +201,10 @@ tcp, udp, dns
 ## 主要元件
 
 - `UI/mainwindow.ui`: Qt Designer UI 版面
-- `UI/mainwindow.cpp`: UI 邏輯、model/view、filter、匯出、Detail tree、Hex 與 stream
+- `UI/mainwindow.cpp`: UI 邏輯、model/view、匯出、Detail tree、Hex 與 stream
 - `UI/mainwindow.h`: MainWindow 宣告
+- `core/PacketAnalysis.cpp`: 不依賴 UI 的格式化、display filter、DNS 解碼與 TCP payload
+- `core/CaptureStatistics.h`: 逐封包累加的統計與速率
 - `include/PcapCapture.h`: 裝置列舉、擷取、BPF、callback、停止與統計
 - `include/PacketParser.h`: Ethernet、IPv4、IPv6、TCP、UDP、ARP 解析
 - `include/Packet.h`: 封包容器與 summary
@@ -226,7 +243,7 @@ C:/Qt/6.8.3/mingw_64
 
 - 安裝 Npcap runtime。
 - 使用 Administrator 執行。
-- 確認 `packet.dll` 與 `wpcap.dll` 可被找到。
+- 確認 `C:\Windows\System32\Npcap` 內有 `Packet.dll` 與 `wpcap.dll`；若沒有，請重新安裝 Npcap。
 
 ### CMake Tools 沒有顯示 GCC 13.1
 

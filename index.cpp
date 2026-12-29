@@ -3,7 +3,11 @@
 #include <string>
 
 int main() {
-    auto devices = PcapCapture::listDevices();
+    std::string error;
+    auto devices = PcapCapture::listDevices(error);
+    if (!error.empty()) {
+        std::cerr << error << std::endl;
+    }
     if (devices.empty()) {
         std::cerr << "No network devices found. Please install WinPcap/Npcap and run as administrator." << std::endl;
         return 1;

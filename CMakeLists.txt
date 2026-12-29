@@ -17,9 +17,13 @@ add_executable(PacketCaptureQt
     UI/mainwindow.cpp
     UI/mainwindow.h
     UI/mainwindow.ui
+    core/CaptureStatistics.h
+    core/PacketAnalysis.cpp
+    core/PacketAnalysis.h
 )
 
 target_include_directories(PacketCaptureQt PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/core
     ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${NPCAP_SDK_INCLUDE_DIR}
 )
@@ -29,3 +33,8 @@ target_link_libraries(PacketCaptureQt PRIVATE Qt6::Widgets)
 qt_add_translations(PacketCaptureQt
     TS_FILES translations/PacketCaptureAnalyzer_zh_TW.ts
 )
+
+include(CTest)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
