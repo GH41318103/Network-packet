@@ -1,5 +1,6 @@
 #pragma once
 
+#include "CapturedPacket.h"
 #include "PacketParser.h"
 #include <winsock2.h>
 #include <Windows.h>
@@ -13,13 +14,7 @@
 
 class PcapCapture {
 public:
-    struct CapturedPacket {
-        Packet packet;
-        long long timestampSeconds = 0;
-        long timestampMicroseconds = 0;
-        uint32_t capturedLength = 0;
-        uint32_t originalLength = 0;
-    };
+    using CapturedPacket = ::CapturedPacket;
 
     struct CaptureStats {
         uint32_t received = 0;

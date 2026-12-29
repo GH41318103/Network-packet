@@ -1,6 +1,8 @@
+#include "CaptureExport.h"
 #include "CaptureStatistics.h"
 #include "PacketAnalysis.h"
 #include "PacketParser.h"
+#include "TcpStream.h"
 
 #include <QtTest>
 
@@ -78,6 +80,60 @@ QStringList dnsDetails(const Bytes& message) {
     const Packet packet = udpPacket(53, 50000, message);
     return parseDnsDetails(packet.rawData, udpPayloadOffset(packet));
 }
+
+CapturedPacket captured(const Packet& packet) {
+    const uint32_t size = static_cast<uint32_t>(packet.rawData.size());
+    return {packet, 1700000000, 123456, size, size};
+}
+
+constexpr uint8_t SYN = 0x02;
+constexpr uint8_t ACK = 0x10;
+
+// A segment between a client (port 5000) and a server (port 80).
+CapturedPacket segment(bool fromClient, uint32_t sequence, const std::string& data,
+                       uint32_t acknowledgement = 0, uint8_t flags = ACK) {
+    Bytes bytes = ethernet(0x0800) +
+                  ipv4(6, tcp(fromClient ? 5000 : 80, fromClient ? 80 : 5000, text(data)));
+    if (!fromClient) {
+        std::swap_ranges(bytes.begin() + 26, bytes.begin() + 30, bytes.begin() + 30);
+    }
+    for (int i = 0; i < 4; ++i) {
+        bytes[38 + i] = static_cast<uint8_t>(sequence >> (24 - 8 * i));
+        bytes[42 + i] = static_cast<uint8_t>(acknowledgement >> (24 - 8 * i));
+    }
+    bytes[47] = flags;
+    return captured(parse(bytes));
+}
+
+// For example "> hello | < [3]world": 3 bytes are missing before "world".
+QString conversation(const std::vector<CapturedPacket>& packets, size_t selected = 0) {
+    QStringList parts;
+    for (const StreamChunk& chunk : reassembleTcpStream(packets, packets[selected].packet)) {
+        QString part = chunk.forward ? "> " : "< ";
+        if (chunk.missingBefore > 0) part += QString("[%1]").arg(chunk.missingBefore);
+        parts << part + QString::fromStdString(std::string(chunk.data.begin(), chunk.data.end()));
+    }
+    return parts.join(" | ");
+}
+
+// Accepts a limited number of bytes, like a disk that fills up.
+class FullDevice : public QIODevice {
+public:
+    explicit FullDevice(qint64 capacity) : capacity(capacity) {
+        open(QIODevice::WriteOnly | QIODevice::Unbuffered);
+    }
+
+protected:
+    qint64 readData(char*, qint64) override { return -1; }
+    qint64 writeData(const char*, qint64 size) override {
+        if (size > capacity) return -1;
+        capacity -= size;
+        return size;
+    }
+
+private:
+    qint64 capacity;
+};
 
 } // namespace
 
@@ -217,6 +273,112 @@ private slots:
 
         const QStringList srv = dnsDetails(dnsResponse(33, Bytes{0, 1, 0, 2, 0, 80, 0xC0, 12}));
         QCOMPARE(srv.last(), QString("Answer: example.com SRV ttl=60 1 2 80 example.com"));
+    }
+
+    void laterFragmentsHaveNoTransportHeader() {
+        for (const uint8_t protocol : {6, 17}) {
+            Bytes bytes = ethernet(0x0800) + ipv4(protocol, tcp(1234, 80, text("data")));
+            bytes[20] = 0x20; // More fragments, offset 0.
+            const Packet first = parse(bytes);
+            QVERIFY(first.hasTCP || first.hasUDP);
+            QVERIFY(first.ipv4.isFragment());
+
+            bytes[20] = 0x00;
+            bytes[21] = 185; // Last fragment, offset 1480.
+            const Packet last = parse(bytes);
+            QVERIFY(last.hasIPv4 && !last.hasTCP && !last.hasUDP);
+            QCOMPARE(last.ipv4.fragmentOffset, uint16_t(1480));
+            QCOMPARE(protocolName(last), QString("IPv4"));
+            QVERIFY(last.summary().find("fragment offset=1480") != std::string::npos);
+            QVERIFY(!displayFilterMatches(last, "port 80"));
+        }
+        Bytes bytes = ethernet(0x0800) + ipv4(6, tcp(1234, 80));
+        bytes[20] = 0x40; // "Don't fragment" is not a fragment.
+        QVERIFY(parse(bytes).hasTCP && !parse(bytes).ipv4.isFragment());
+    }
+
+    void streamFollowsConversationOrder() {
+        const std::vector<CapturedPacket> packets{
+            segment(true, 99, "", 0, SYN),       segment(false, 499, "", 100, SYN | ACK),
+            segment(true, 100, "GET ", 500),     segment(true, 104, "/a", 500),
+            segment(false, 500, "one", 106),     segment(true, 106, "GET /b", 503),
+            segment(false, 503, "two", 112),     captured(tcpPacket(5000, 81, text("other")))};
+        QCOMPARE(conversation(packets), QString("> GET /a | < one | > GET /b | < two"));
+        QCOMPARE(conversation(packets, 4), QString("< GET /a | > one | < GET /b | > two"));
+        QVERIFY(followStreamText(packets, packets[0].packet).startsWith("A → B\nGET /a\nB → A\none"));
+    }
+
+    void streamDropsRetransmissions() {
+        QCOMPARE(conversation({segment(true, 100, "abc"), segment(true, 100, "abc"),
+                               segment(true, 101, "bcde"), segment(true, 104, "e"),
+                               segment(true, 105, "f")}),
+                 QString("> abcdef"));
+    }
+
+    void streamReordersSegments() {
+        QCOMPARE(conversation({segment(true, 99, "", 0, SYN), segment(true, 106, "ghi"),
+                               segment(true, 103, "def"), segment(true, 100, "abc")}),
+                 QString("> abcdefghi"));
+    }
+
+    void streamMarksGaps() {
+        // The server acknowledges "xyz", so the 2 bytes before it were only missed by the
+        // capture. The gap must appear before the reply, not at the end.
+        QCOMPARE(conversation({segment(true, 100, "abc"), segment(true, 105, "xyz"),
+                               segment(false, 500, "ok", 108), segment(true, 108, "end", 502)}),
+                 QString("> abc | > [2]xyz | < ok | > end"));
+        QCOMPARE(conversation({segment(true, 100, "abc"), segment(true, 105, "xyz")}),
+                 QString("> abc | > [2]xyz"));
+    }
+
+    void streamHandlesSequenceWrap() {
+        QCOMPARE(conversation({segment(true, 0xFFFFFFFE, "abc"), segment(true, 4, "gh"),
+                               segment(true, 1, "def")}),
+                 QString("> abcdefgh"));
+    }
+
+    void streamHandlesReusedPorts() {
+        QCOMPARE(conversation({segment(true, 99, "", 0, SYN), segment(true, 100, "first"),
+                               segment(true, 9, "", 0, SYN), segment(true, 9, "", 0, SYN),
+                               segment(true, 10, "second")}),
+                 QString("> firstsecond"));
+    }
+
+    void exportsPcap() {
+        const std::vector<CapturedPacket> packets{segment(true, 1, "abc"), segment(true, 4, "d")};
+        QBuffer buffer;
+        buffer.open(QIODevice::WriteOnly);
+        QVERIFY(writePcap(buffer, packets));
+        const QByteArray data = buffer.data();
+        QCOMPARE(data.size(), 24 + 16 + 57 + 16 + 55);
+        QCOMPARE(data.left(4).toHex(), QByteArray("d4c3b2a1"));
+        QCOMPARE(data.mid(20, 4).toHex(), QByteArray("01000000"));
+        QCOMPARE(data.mid(40, 57),
+                 QByteArray(reinterpret_cast<const char*>(packets[0].packet.rawData.data()), 57));
+    }
+
+    void exportsReportWriteErrors() {
+        const std::vector<CapturedPacket> packets(500, segment(true, 1, "abc"));
+        using Writer = bool (*)(QIODevice&, const std::vector<CapturedPacket>&);
+        for (const Writer writer : {writeLog, writeCsv, writePcap}) {
+            QBuffer buffer;
+            buffer.open(QIODevice::WriteOnly);
+            QVERIFY(writer(buffer, packets));
+
+            FullDevice exact(buffer.size());
+            QVERIFY(writer(exact, packets));
+            for (const qint64 capacity : {qint64(0), buffer.size() / 2, buffer.size() - 1}) {
+                FullDevice full(capacity);
+                QVERIFY(!writer(full, packets));
+            }
+        }
+    }
+
+    void detectsMixedLinkTypes() {
+        const CapturedPacket ethernetPacket = segment(true, 1, "a");
+        const CapturedPacket loopback = captured(parse(Bytes{2, 0, 0, 0}, LinkType::Null));
+        QVERIFY(haveSameLinkType({ethernetPacket, ethernetPacket}));
+        QVERIFY(!haveSameLinkType({ethernetPacket, loopback}));
     }
 
     void statisticsAccumulate() {

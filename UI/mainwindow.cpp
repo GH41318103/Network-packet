@@ -1,19 +1,18 @@
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
 
+#include "CaptureExport.h"
 #include "PacketAnalysis.h"
 #include "PcapCapture.h"
+#include "TcpStream.h"
 
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QClipboard>
 #include <QColor>
 #include <QCoreApplication>
-#include <QDataStream>
-#include <QDateTime>
 #include <QDialog>
 #include <QDialogButtonBox>
-#include <QFile>
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QHeaderView>
@@ -22,6 +21,7 @@
 #include <QMessageBox>
 #include <QPalette>
 #include <QPushButton>
+#include <QSaveFile>
 #include <QSettings>
 #include <QSortFilterProxyModel>
 #include <QSpinBox>
@@ -32,7 +32,6 @@
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTextEdit>
-#include <QTextStream>
 #include <QTreeWidget>
 #include <QTableView>
 #include <QTimer>
@@ -49,12 +48,6 @@
 namespace {
 
 constexpr int FLUSH_INTERVAL_MS = 100;
-
-QString formatTime(const PcapCapture::CapturedPacket& packet) {
-    const qint64 milliseconds = packet.timestampSeconds * 1000 +
-                                packet.timestampMicroseconds / 1000;
-    return QDateTime::fromMSecsSinceEpoch(milliseconds).toString(QStringLiteral("HH:mm:ss.zzz"));
-}
 
 QString formatDetail(const PcapCapture::CapturedPacket& capturedPacket) {
     const Packet& packet = capturedPacket.packet;
@@ -184,6 +177,9 @@ void populateDetailTree(QTreeWidget* tree, const PcapCapture::CapturedPacket& ca
         addDetailItem(ipv4, QCoreApplication::translate("MainWindow", "Destination"), formatIPv4(packet.ipv4.destinationAddress), networkOffset + 16, 4);
         addDetailItem(ipv4, QCoreApplication::translate("MainWindow", "TTL"), QString::number(packet.ipv4.ttl), networkOffset + 8, 1);
         addDetailItem(ipv4, QCoreApplication::translate("MainWindow", "Protocol"), QString::number(packet.ipv4.protocol), networkOffset + 9, 1);
+        if (packet.ipv4.isFragment()) {
+            addDetailItem(ipv4, QCoreApplication::translate("MainWindow", "Fragment offset"), QString::number(packet.ipv4.fragmentOffset), networkOffset + 6, 2);
+        }
     }
 
     if (packet.hasIPv6) {
@@ -235,69 +231,6 @@ void populateDetailTree(QTreeWidget* tree, const PcapCapture::CapturedPacket& ca
     }
 
     tree->expandAll();
-}
-
-QString csvEscape(const QString& value) {
-    QString escaped = value;
-    escaped.replace("\"", "\"\"");
-    if (escaped.contains(',') || escaped.contains('"') || escaped.contains('\n')) {
-        return "\"" + escaped + "\"";
-    }
-    return escaped;
-}
-
-QString followStreamText(const std::vector<PcapCapture::CapturedPacket>& records,
-                         const PcapCapture::CapturedPacket& selected) {
-    if (!selected.packet.hasTCP) {
-        return QCoreApplication::translate("MainWindow", "Selected packet does not contain TCP.");
-    }
-
-    const QString selectedSource = sourceAddress(selected.packet);
-    const QString selectedDestination = destinationAddress(selected.packet);
-    const uint16_t selectedSourcePort = selected.packet.tcp.sourcePort;
-    const uint16_t selectedDestinationPort = selected.packet.tcp.destinationPort;
-
-    struct Segment {
-        uint32_t sequence;
-        QString direction;
-        std::vector<uint8_t> payload;
-    };
-    std::vector<Segment> segments;
-
-    for (const PcapCapture::CapturedPacket& packet : records) {
-        if (!packet.packet.hasTCP) continue;
-        const QString source = sourceAddress(packet.packet);
-        const QString destination = destinationAddress(packet.packet);
-        const uint16_t sourcePort = packet.packet.tcp.sourcePort;
-        const uint16_t destinationPort = packet.packet.tcp.destinationPort;
-        const bool forward = source == selectedSource && destination == selectedDestination &&
-                             sourcePort == selectedSourcePort &&
-                             destinationPort == selectedDestinationPort;
-        const bool reverse = source == selectedDestination && destination == selectedSource &&
-                             sourcePort == selectedDestinationPort &&
-                             destinationPort == selectedSourcePort;
-        if (!forward && !reverse) continue;
-
-        Segment segment;
-        segment.sequence = packet.packet.tcp.sequenceNumber;
-        segment.direction = forward ? "A → B" : "B → A";
-        segment.payload = tcpPayload(packet.packet);
-        if (!segment.payload.empty()) segments.push_back(std::move(segment));
-    }
-
-    std::sort(segments.begin(), segments.end(), [](const Segment& left, const Segment& right) {
-        if (left.direction != right.direction) return left.direction < right.direction;
-        return left.sequence < right.sequence;
-    });
-
-    QStringList lines;
-    for (const Segment& segment : segments) {
-        lines << segment.direction
-              << QString::fromLatin1(
-                     reinterpret_cast<const char*>(segment.payload.data()),
-                     static_cast<int>(segment.payload.size()));
-    }
-    return lines.join('\n');
 }
 
 } // namespace
@@ -961,41 +894,34 @@ void MainWindow::highlightHexRange() {
     ui->hexTextEdit->setExtraSelections(selections);
 }
 
+void MainWindow::saveFile(const QString& title, const QString& defaultName, const QString& filter,
+                          QIODevice::OpenMode textMode, PacketWriter writer,
+                          const QString& savedMessage, const QString& failedMessage) {
+    const QString fileName = QFileDialog::getSaveFileName(this, title, defaultName, filter);
+    if (fileName.isEmpty()) {
+        return;
+    }
+
+    // QSaveFile replaces the target only after everything was written, so a failed
+    // save never leaves a truncated file or destroys an existing one.
+    QSaveFile file(fileName);
+    if (file.open(QIODevice::WriteOnly | textMode) && writer(file, packetRecords) && file.commit()) {
+        ui->statusLabel->setText(savedMessage);
+        return;
+    }
+    const QString message = failedMessage + '\n' + file.errorString();
+    ui->statusLabel->setText(failedMessage);
+    QMessageBox::warning(this, title, message);
+}
+
 void MainWindow::saveLog() {
     if (packetRecords.empty()) {
         ui->statusLabel->setText(tr("No packets to save."));
         return;
     }
-
-    const QString fileName = QFileDialog::getSaveFileName(
-        this,
-        tr("Save Capture Log"),
-        QStringLiteral("capture_log.txt"),
-        tr("Text files (*.txt);;All files (*)"));
-    if (fileName.isEmpty()) {
-        return;
-    }
-
-    QFile file(fileName);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        ui->statusLabel->setText(tr("Unable to save capture log."));
-        return;
-    }
-
-    QTextStream stream(&file);
-    stream << tr("No.\tTime\tSource\tDestination\tProtocol\tLength\tInfo\n");
-    for (size_t i = 0; i < packetRecords.size(); ++i) {
-        const PcapCapture::CapturedPacket& packet = packetRecords[i];
-        stream << static_cast<qulonglong>(i + 1) << '\t'
-               << formatTime(packet) << '\t'
-               << sourceAddress(packet.packet) << '\t'
-               << destinationAddress(packet.packet) << '\t'
-               << protocolName(packet.packet) << '\t'
-               << packet.capturedLength << '\t'
-               << QString::fromStdString(packet.packet.summary()) << '\n';
-    }
-    file.close();
-    ui->statusLabel->setText(tr("Capture log saved."));
+    saveFile(tr("Save Capture Log"), QStringLiteral("capture_log.txt"),
+             tr("Text files (*.txt);;All files (*)"), QIODevice::Text, writeLog,
+             tr("Capture log saved."), tr("Unable to save capture log."));
 }
 
 void MainWindow::savePcap() {
@@ -1003,46 +929,16 @@ void MainWindow::savePcap() {
         ui->statusLabel->setText(tr("No packets to save."));
         return;
     }
-
-    // A classic PCAP file has a single link type for all of its packets.
-    const uint32_t linkType = pcapFileLinkType(packetRecords.front().packet.linkType);
-    for (const PcapCapture::CapturedPacket& packet : packetRecords) {
-        if (pcapFileLinkType(packet.packet.linkType) != linkType) {
-            QMessageBox::warning(
-                this, tr("Save PCAP"),
-                tr("The packets come from interfaces with different link types and cannot be "
-                   "saved in one PCAP file. Clear the list and capture from one interface."));
-            return;
-        }
-    }
-
-    const QString fileName = QFileDialog::getSaveFileName(
-        this, tr("Save PCAP"), "capture.pcap", tr("PCAP files (*.pcap);;All files (*)"));
-    if (fileName.isEmpty()) return;
-
-    QFile file(fileName);
-    if (!file.open(QIODevice::WriteOnly)) {
-        ui->statusLabel->setText(tr("Unable to save PCAP."));
+    if (!haveSameLinkType(packetRecords)) {
+        QMessageBox::warning(
+            this, tr("Save PCAP"),
+            tr("The packets come from interfaces with different link types and cannot be "
+               "saved in one PCAP file. Clear the list and capture from one interface."));
         return;
     }
-
-    QDataStream stream(&file);
-    stream.setByteOrder(QDataStream::LittleEndian);
-    stream << quint32(0xa1b2c3d4)
-           << quint16(2) << quint16(4)
-           << qint32(0) << quint32(0)
-           << quint32(65535) << quint32(linkType);
-
-    for (const PcapCapture::CapturedPacket& packet : packetRecords) {
-        stream << quint32(packet.timestampSeconds)
-               << quint32(packet.timestampMicroseconds)
-               << quint32(packet.capturedLength)
-               << quint32(packet.originalLength);
-        stream.writeRawData(reinterpret_cast<const char*>(packet.packet.rawData.data()),
-                            static_cast<int>(packet.packet.rawData.size()));
-    }
-    file.close();
-    ui->statusLabel->setText(tr("PCAP saved."));
+    saveFile(tr("Save PCAP"), QStringLiteral("capture.pcap"),
+             tr("PCAP files (*.pcap);;All files (*)"), {}, writePcap,
+             tr("PCAP saved."), tr("Unable to save PCAP."));
 }
 
 void MainWindow::saveCsv() {
@@ -1050,31 +946,8 @@ void MainWindow::saveCsv() {
         ui->statusLabel->setText(tr("No packets to save."));
         return;
     }
-
-    const QString fileName = QFileDialog::getSaveFileName(
-        this, tr("Save CSV"), "capture.csv", tr("CSV files (*.csv);;All files (*)"));
-    if (fileName.isEmpty()) return;
-
-    QFile file(fileName);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        ui->statusLabel->setText(tr("Unable to save CSV."));
-        return;
-    }
-
-    QTextStream stream(&file);
-    stream << tr("No.,Time,Source,Destination,Protocol,Length,Info\n");
-    for (size_t i = 0; i < packetRecords.size(); ++i) {
-        const PcapCapture::CapturedPacket& packet = packetRecords[i];
-        stream << i + 1 << ','
-               << csvEscape(formatTime(packet)) << ','
-               << csvEscape(sourceAddress(packet.packet)) << ','
-               << csvEscape(destinationAddress(packet.packet)) << ','
-               << csvEscape(protocolName(packet.packet)) << ','
-               << packet.capturedLength << ','
-               << csvEscape(QString::fromStdString(packet.packet.summary())) << '\n';
-    }
-    file.close();
-    ui->statusLabel->setText(tr("CSV saved."));
+    saveFile(tr("Save CSV"), QStringLiteral("capture.csv"), tr("CSV files (*.csv);;All files (*)"),
+             QIODevice::Text, writeCsv, tr("CSV saved."), tr("Unable to save CSV."));
 }
 
 void MainWindow::applyDisplayFilter() {
@@ -1164,7 +1037,7 @@ void MainWindow::followStream() {
         return;
     }
 
-    ui->streamTextEdit->setPlainText(followStreamText(packetRecords, packetRecords[packetIndex]));
+    ui->streamTextEdit->setPlainText(followStreamText(packetRecords, packetRecords[packetIndex].packet));
     ui->packetDetailTabWidget->setCurrentIndex(1);
 }
 

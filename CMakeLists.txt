@@ -17,9 +17,13 @@ add_executable(PacketCaptureQt
     UI/mainwindow.cpp
     UI/mainwindow.h
     UI/mainwindow.ui
+    core/CaptureExport.cpp
+    core/CaptureExport.h
     core/CaptureStatistics.h
     core/PacketAnalysis.cpp
     core/PacketAnalysis.h
+    core/TcpStream.cpp
+    core/TcpStream.h
 )
 
 target_include_directories(PacketCaptureQt PRIVATE

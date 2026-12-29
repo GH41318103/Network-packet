@@ -659,5 +659,15 @@
         <source>Npcap is not available. Install it from https://npcap.com and click Refresh Devices.</source>
         <translation>無法使用 Npcap。請從 https://npcap.com 安裝，再按「重新整理介面」。</translation>
     </message>
+    <message>
+        <location filename="../UI/mainwindow.cpp"/>
+        <source>Fragment offset</source>
+        <translation>分片位移</translation>
+    </message>
+    <message>
+        <location filename="../UI/mainwindow.cpp"/>
+        <source>[%1 bytes missing from the capture]</source>
+        <translation>[擷取中缺少 %1 個位元組]</translation>
+    </message>
 </context>
 </TS>

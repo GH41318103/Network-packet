@@ -34,7 +34,8 @@ public:
             bool ok = false;
             packet.ipv4 = IPv4Header::parse(data, length, ok);
             packet.hasIPv4 = ok && packet.ipv4.version == 4;
-            if (packet.hasIPv4) {
+            // Only the first fragment carries the TCP/UDP header.
+            if (packet.hasIPv4 && packet.ipv4.fragmentOffset == 0) {
                 parseTransport(packet, packet.ipv4.protocol);
             }
         } else if (etherType == ETHERTYPE_IPV6) {

@@ -4,6 +4,7 @@
 #include "PcapCapture.h"
 
 #include <QElapsedTimer>
+#include <QIODevice>
 #include <QMainWindow>
 #include <QModelIndex>
 #include <QPoint>
@@ -33,6 +34,10 @@ private:
     void toggleCapture();
     void openSettings();
     void applyTheme(const QString& theme);
+    using PacketWriter = bool (*)(QIODevice&, const std::vector<PcapCapture::CapturedPacket>&);
+    void saveFile(const QString& title, const QString& defaultName, const QString& filter,
+                  QIODevice::OpenMode textMode, PacketWriter writer,
+                  const QString& savedMessage, const QString& failedMessage);
     void saveLog();
     void savePcap();
     void saveCsv();

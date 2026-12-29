@@ -8,6 +8,8 @@ public:
     uint8_t version = 0;
     uint8_t ihl = 0;
     uint16_t totalLength = 0;
+    uint16_t fragmentOffset = 0; // In bytes
+    bool moreFragments = false;
     uint8_t ttl = 0;
     uint8_t protocol = 0;
     uint32_t sourceAddress = 0;
@@ -27,6 +29,9 @@ public:
             return header;
         }
         header.totalLength = static_cast<uint16_t>(data[2] << 8 | data[3]);
+        const uint16_t fragment = static_cast<uint16_t>(data[6] << 8 | data[7]);
+        header.fragmentOffset = static_cast<uint16_t>((fragment & 0x1FFF) * 8);
+        header.moreFragments = (fragment & 0x2000) != 0;
         header.ttl = data[8];
         header.protocol = data[9];
         header.sourceAddress = parseAddress(data + 12);
@@ -39,8 +44,13 @@ public:
         return ihl * 4;
     }
 
+    bool isFragment() const {
+        return moreFragments || fragmentOffset > 0;
+    }
+
     std::string toString() const {
-        return "IPv4(src=" + formatAddress(sourceAddress) + ", dst=" + formatAddress(destinationAddress) + ", proto=" + std::to_string(protocol) + ")";
+        return "IPv4(src=" + formatAddress(sourceAddress) + ", dst=" + formatAddress(destinationAddress) + ", proto=" + std::to_string(protocol) +
+               (isFragment() ? ", fragment offset=" + std::to_string(fragmentOffset) : "") + ")";
     }
 
 private:

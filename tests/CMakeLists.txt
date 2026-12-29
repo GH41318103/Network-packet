@@ -2,7 +2,9 @@ find_package(Qt6 REQUIRED COMPONENTS Test)
 
 add_executable(PacketAnalysisTests
     tst_packetanalysis.cpp
+    ${PROJECT_SOURCE_DIR}/core/CaptureExport.cpp
     ${PROJECT_SOURCE_DIR}/core/PacketAnalysis.cpp
+    ${PROJECT_SOURCE_DIR}/core/TcpStream.cpp
 )
 
 target_include_directories(PacketAnalysisTests PRIVATE

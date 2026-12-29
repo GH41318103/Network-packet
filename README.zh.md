@@ -181,9 +181,10 @@ tcp, udp, dns
 |   |-- mainwindow.h
 |   `-- mainwindow.ui
 |-- core/
+|   |-- CaptureExport.cpp / .h
 |   |-- CaptureStatistics.h
-|   |-- PacketAnalysis.cpp
-|   `-- PacketAnalysis.h
+|   |-- PacketAnalysis.cpp / .h
+|   `-- TcpStream.cpp / .h
 |-- tests/
 |   |-- CMakeLists.txt
 |   `-- tst_packetanalysis.cpp
@@ -201,9 +202,11 @@ tcp, udp, dns
 ## 主要元件
 
 - `UI/mainwindow.ui`: Qt Designer UI 版面
-- `UI/mainwindow.cpp`: UI 邏輯、model/view、匯出、Detail tree、Hex 與 stream
+- `UI/mainwindow.cpp`: UI 邏輯、model/view、Detail tree 與 Hex
 - `UI/mainwindow.h`: MainWindow 宣告
-- `core/PacketAnalysis.cpp`: 不依賴 UI 的格式化、display filter、DNS 解碼與 TCP payload
+- `core/PacketAnalysis.cpp`: 不依賴 UI 的格式化、display filter、DNS 解碼與 TCP payload 擷取
+- `core/CaptureExport.cpp`: PCAP、CSV 與文字記錄的寫入
+- `core/TcpStream.cpp`: TCP 對話重組
 - `core/CaptureStatistics.h`: 逐封包累加的統計與速率
 - `include/PcapCapture.h`: 裝置列舉、擷取、BPF、callback、停止與統計
 - `include/PacketParser.h`: Ethernet、IPv4、IPv6、TCP、UDP、ARP 解析
@@ -213,7 +216,8 @@ tcp, udp, dns
 
 - DNS/mDNS 解碼目前針對常見 Questions 與 Resource Records。
 - Display filter 語法比 Wireshark display filter 簡單。
-- Follow Stream 只做基本 TCP payload 排序，不完整處理重傳、亂序與封包缺漏。
+- Follow Stream 會依對話順序重組、去除重傳並標示缺漏；若擷取從連線中途開始，早於第一個擷取片段的亂序資料會被略過。
+- IP 分片不會重組；第二個以後的分片只顯示為 IPv4。
 - PCAP 匯出使用 classic PCAP 格式與 microsecond timestamp。
 - Capture statistics 依賴目前安裝的 Npcap/WinPcap runtime。
 

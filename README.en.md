@@ -205,8 +205,10 @@ tcp, udp, dns
 
 - DNS/mDNS decoding is a focused parser for common Questions and Resource Records.
 - Display filter syntax is intentionally simpler than Wireshark display filters.
-- Follow Stream performs basic TCP payload ordering; it does not fully reassemble
-  retransmissions, out-of-order packets, or gaps.
+- Follow Stream rebuilds the conversation in order, drops retransmissions and marks gaps.
+  If the capture starts mid-connection, reordered data from before the first captured
+  segment is skipped.
+- IP fragments are not reassembled; fragments after the first are shown as IPv4 only.
 - PCAP export uses classic PCAP format with microsecond timestamps.
 - Capture statistics depend on the installed Npcap/WinPcap runtime.
 
