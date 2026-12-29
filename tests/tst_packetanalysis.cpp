@@ -3,11 +3,13 @@
 #include "CaptureStatistics.h"
 #include "PacketAnalysis.h"
 #include "PacketInfo.h"
+#include "PacketRetention.h"
 #include "PacketParser.h"
 #include "TcpStream.h"
 
 #include <QtTest>
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -454,8 +456,10 @@ private slots:
 
     void exportsReportWriteErrors() {
         const std::vector<CapturedPacket> packets(500, segment(true, 1, "abc"));
-        using Writer = bool (*)(QIODevice&, const std::vector<CapturedPacket>&);
-        for (const Writer writer : {writeLog, writeCsv, writePcap}) {
+        using Writer = std::function<bool(QIODevice&, const std::vector<CapturedPacket>&)>;
+        const Writer log = [](QIODevice& device, const auto& list) { return writeLog(device, list); };
+        const Writer csv = [](QIODevice& device, const auto& list) { return writeCsv(device, list); };
+        for (const Writer& writer : {log, csv, Writer(writePcap)}) {
             QBuffer buffer;
             buffer.open(QIODevice::WriteOnly);
             QVERIFY(writer(buffer, packets));
@@ -792,6 +796,28 @@ private slots:
     void filterFindsInfoText() {
         QVERIFY(displayFilterMatches(segment(true, 1, "", 0, SYN).packet, "[syn]"));
         QVERIFY(!displayFilterMatches(segment(true, 1, "", 0, ACK).packet, "[syn]"));
+    }
+
+    void exportsUseListNumbers() {
+        const std::vector<CapturedPacket> packets(2, segment(true, 1, "abc"));
+        QBuffer buffer;
+        buffer.open(QIODevice::WriteOnly);
+        QVERIFY(writeCsv(buffer, packets, 501));
+        const QList<QByteArray> lines = buffer.data().split('\n');
+        QVERIFY(lines[1].startsWith("501,"));
+        QVERIFY(lines[2].startsWith("502,"));
+    }
+
+    void retentionLimitsPackets() {
+        const std::vector<CapturedPacket> packets(100, segment(true, 1, "abc"));
+        const int64_t size = memorySize(packets[0]);
+        const int64_t bytes = 100 * size;
+        QCOMPARE(packetsToDiscard(packets, bytes, {100, bytes}), size_t(0));
+        QCOMPARE(packetsToDiscard(packets, bytes, {99, bytes}), size_t(10));     // 99 - 9 remain
+        QCOMPARE(packetsToDiscard(packets, bytes, {10, bytes}), size_t(91));     // One large batch
+        QCOMPARE(packetsToDiscard(packets, bytes, {1000, 50 * size}), size_t(55)); // 45 remain
+        QCOMPARE(packetsToDiscard(packets, bytes, {1000, 1}), size_t(99)); // Never empties the list
+        QCOMPARE(packetsToDiscard({}, 0, {1000, 1}), size_t(0));
     }
 
     void statisticsAccumulate() {

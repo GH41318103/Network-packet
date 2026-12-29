@@ -35,13 +35,13 @@ QString formatTime(const CapturedPacket& packet) {
     return QDateTime::fromMSecsSinceEpoch(milliseconds).toString(QStringLiteral("yyyy-MM-dd HH:mm:ss.zzz"));
 }
 
-bool writeLog(QIODevice& device, const std::vector<CapturedPacket>& packets) {
+bool writeLog(QIODevice& device, const std::vector<CapturedPacket>& packets, qint64 firstNumber) {
     QTextStream stream(&device);
     stream << QCoreApplication::translate(
         "MainWindow", "No.\tTime\tSource\tDestination\tProtocol\tLength\tInfo\n");
     for (size_t i = 0; i < packets.size(); ++i) {
         const CapturedPacket& packet = packets[i];
-        stream << static_cast<qulonglong>(i + 1) << '\t'
+        stream << firstNumber + static_cast<qint64>(i) << '\t'
                << formatTime(packet) << '\t'
                << sourceAddress(packet.packet) << '\t'
                << destinationAddress(packet.packet) << '\t'
@@ -52,13 +52,13 @@ bool writeLog(QIODevice& device, const std::vector<CapturedPacket>& packets) {
     return finish(stream);
 }
 
-bool writeCsv(QIODevice& device, const std::vector<CapturedPacket>& packets) {
+bool writeCsv(QIODevice& device, const std::vector<CapturedPacket>& packets, qint64 firstNumber) {
     QTextStream stream(&device);
     stream << QCoreApplication::translate(
         "MainWindow", "No.,Time,Source,Destination,Protocol,Length,Info\n");
     for (size_t i = 0; i < packets.size(); ++i) {
         const CapturedPacket& packet = packets[i];
-        stream << static_cast<qulonglong>(i + 1) << ','
+        stream << firstNumber + static_cast<qint64>(i) << ','
                << csvEscape(formatTime(packet)) << ','
                << csvEscape(sourceAddress(packet.packet)) << ','
                << csvEscape(destinationAddress(packet.packet)) << ','

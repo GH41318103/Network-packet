@@ -107,7 +107,7 @@ C:\Qt\6.8.3\mingw_64\bin\windeployqt.exe `
 ## 使用方式
 
 1. 選擇網路介面。
-2. 設定封包數量。
+2. 設定封包數量；設為 0 表示不限數量。
 3. 選擇 Protocol filter，或輸入自訂 BPF。
 4. 點選 **Start Capture**。
 5. 擷取中點選 **Stop Capture** 停止。
@@ -187,6 +187,7 @@ tcp, udp, dns
 |   |-- CaptureStatistics.h
 |   |-- PacketAnalysis.cpp / .h
 |   |-- PacketInfo.cpp / .h
+|   |-- PacketRetention.h
 |   `-- TcpStream.cpp / .h
 |-- tests/
 |   |-- CMakeLists.txt
@@ -211,6 +212,7 @@ tcp, udp, dns
 - `core/CaptureExport.cpp`: PCAP、CSV 與文字記錄的寫入
 - `core/CaptureImport.cpp`: PCAP 與 PCAPNG 檔讀取
 - `core/PacketInfo.cpp`: Info 欄的單行說明
+- `core/PacketRetention.h`: 決定捨棄多少舊封包
 - `core/TcpStream.cpp`: TCP 對話重組
 - `core/CaptureStatistics.h`: 逐封包累加的統計與速率
 - `include/PcapCapture.h`: 裝置列舉、擷取、BPF、callback、停止與統計
@@ -225,6 +227,7 @@ tcp, udp, dns
 - IP 分片不會重組；第二個以後的分片只顯示為 IPv4。
 - PCAP 匯出使用 classic PCAP 格式與 microsecond timestamp。
 - 可開啟 PCAP 與 PCAPNG，但只能匯出 PCAP；PCAPNG 的註解與名稱解析資訊不會顯示，也不支援壓縮檔。
+- 擷取時預設只保留最後 100,000 個封包，且最多 512 MB；數量可在 Settings 調整，較舊的封包會被捨棄。
 - 單一檔案最多載入 200,000 個封包或 512 MB。
 - Capture statistics 依賴目前安裝的 Npcap/WinPcap runtime。
 

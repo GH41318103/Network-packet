@@ -44,6 +44,7 @@
 
 #include <atomic>
 #include <algorithm>
+#include <cstddef>
 #include <iterator>
 #include <mutex>
 #include <set>
@@ -53,6 +54,14 @@
 namespace {
 
 constexpr int FLUSH_INTERVAL_MS = 100;
+constexpr int MIN_RETAINED_PACKETS = 1000;
+constexpr int MAX_RETAINED_PACKETS = 1000000;
+
+int retainedPacketsSetting(const QSettings& settings) {
+    const int defaultValue = static_cast<int>(RetentionLimits().packets);
+    return std::clamp(settings.value(QStringLiteral("capture/retainedPackets"), defaultValue).toInt(),
+                      MIN_RETAINED_PACKETS, MAX_RETAINED_PACKETS);
+}
 
 QString formatDetail(const PcapCapture::CapturedPacket& capturedPacket) {
     const Packet& packet = capturedPacket.packet;
@@ -243,7 +252,7 @@ void populateDetailTree(QTreeWidget* tree, const PcapCapture::CapturedPacket& ca
 class PacketTableModel final : public QAbstractTableModel {
 public:
     PacketTableModel(std::vector<PcapCapture::CapturedPacket>* records,
-                     QSet<int>* bookmarks,
+                     QSet<qint64>* bookmarks,
                      QObject* parent = nullptr)
         : QAbstractTableModel(parent), records(records), bookmarks(bookmarks) {}
 
@@ -269,7 +278,7 @@ public:
             return packetInfo(packet.packet) + '\n' + QString::fromStdString(packet.packet.summary());
         }
         if (role == Qt::DecorationRole && index.column() == 0 &&
-            bookmarks->contains(index.row())) {
+            bookmarks->contains(packetNumber(index.row()))) {
             return QApplication::style()->standardIcon(QStyle::SP_DialogYesButton);
         }
         if (role == Qt::BackgroundRole) {
@@ -298,7 +307,7 @@ public:
         }
 
         switch (index.column()) {
-        case 0: return index.row() + 1;
+        case 0: return packetNumber(index.row());
         case 1: return formatTime(packet);
         case 2: return sourceAddress(packet.packet);
         case 3: return destinationAddress(packet.packet);
@@ -342,10 +351,37 @@ public:
             return;
         }
         const int first = static_cast<int>(records->size());
+        for (const PcapCapture::CapturedPacket& packet : packets) {
+            bytes += memorySize(packet);
+        }
         beginInsertRows({}, first, first + static_cast<int>(packets.size()) - 1);
         records->insert(records->end(), std::make_move_iterator(packets.begin()),
                         std::make_move_iterator(packets.end()));
         endInsertRows();
+    }
+
+    void discardOldest(size_t count) {
+        if (count == 0) {
+            return;
+        }
+        const auto end = records->begin() + static_cast<std::ptrdiff_t>(count);
+        beginRemoveRows({}, 0, static_cast<int>(count) - 1);
+        for (auto packet = records->begin(); packet != end; ++packet) {
+            bytes -= memorySize(*packet);
+        }
+        records->erase(records->begin(), end);
+        discarded += static_cast<qint64>(count);
+        bookmarks->removeIf([this](qint64 number) { return number <= discarded; });
+        endRemoveRows();
+    }
+
+    // Numbers stay the same when older packets are discarded.
+    qint64 packetNumber(int row) const {
+        return discarded + row + 1;
+    }
+
+    int64_t memoryUsage() const {
+        return bytes;
     }
 
     void clear() {
@@ -355,6 +391,8 @@ public:
         beginResetModel();
         records->clear();
         bookmarks->clear();
+        discarded = 0;
+        bytes = 0;
         endResetModel();
     }
 
@@ -365,7 +403,9 @@ public:
 
 private:
     std::vector<PcapCapture::CapturedPacket>* records;
-    QSet<int>* bookmarks;
+    QSet<qint64>* bookmarks;
+    qint64 discarded = 0; // Packets removed from the start of the list
+    int64_t bytes = 0;
 };
 
 class PacketSortProxyModel final : public QSortFilterProxyModel {
@@ -503,6 +543,7 @@ MainWindow::MainWindow(QWidget* parent)
     const bool useTraditionalChinese =
         settings.value(QStringLiteral("ui/language"), QStringLiteral("en")).toString() ==
         QStringLiteral("zh_TW");
+    retentionLimits.packets = static_cast<size_t>(retainedPacketsSetting(settings));
     applyTheme(settings.value(QStringLiteral("ui/theme"), QStringLiteral("dark")).toString());
 
     ui->setupUi(this);
@@ -532,7 +573,7 @@ MainWindow::MainWindow(QWidget* parent)
     ui->packetTableView->setWordWrap(false);
     ui->packetTableView->verticalHeader()->setVisible(false);
     ui->packetTableView->horizontalHeader()->setStretchLastSection(true);
-    ui->packetTableView->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    ui->packetTableView->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Fixed);
     ui->packetTableView->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     ui->packetTableView->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
     ui->packetTableView->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
@@ -617,9 +658,18 @@ void MainWindow::openSettings() {
     theme.setCurrentIndex(
         std::max(0, theme.findData(settings.value(QStringLiteral("ui/theme"), QStringLiteral("dark")))));
 
+    QSpinBox retainedPackets;
+    retainedPackets.setRange(MIN_RETAINED_PACKETS, MAX_RETAINED_PACKETS);
+    retainedPackets.setSingleStep(10000);
+    retainedPackets.setGroupSeparatorShown(true);
+    retainedPackets.setValue(retainedPacketsSetting(settings));
+    retainedPackets.setToolTip(
+        tr("The oldest packets are discarded when a capture exceeds this number or 512 MB."));
+
     auto* formLayout = new QFormLayout(&dialog);
     formLayout->addRow(tr("Language:"), &language);
     formLayout->addRow(tr("Theme:"), &theme);
+    formLayout->addRow(tr("Packets to keep:"), &retainedPackets);
 
     auto* buttons = new QDialogButtonBox(
         QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
@@ -652,6 +702,8 @@ void MainWindow::openSettings() {
 
     settings.setValue(QStringLiteral("ui/language"), selectedLanguage);
     settings.setValue(QStringLiteral("ui/theme"), selectedTheme);
+    settings.setValue(QStringLiteral("capture/retainedPackets"), retainedPackets.value());
+    retentionLimits.packets = static_cast<size_t>(retainedPackets.value());
     settings.sync();
     if (settings.status() != QSettings::NoError) {
         QMessageBox::warning(this, tr("Settings"), tr("Settings could not be saved."));
@@ -777,7 +829,7 @@ void MainWindow::toggleCapture() {
     ui->settingsButton->setEnabled(false);
     ui->openPcapButton->setEnabled(false);
     ui->packetTableView->setSortingEnabled(false);
-    ui->captureProgressBar->setMaximum(packetCount);
+    ui->captureProgressBar->setMaximum(packetCount); // 0 shows a busy indicator.
     ui->captureProgressBar->setValue(0);
     packetsCapturedThisRun = 0;
     ui->statusLabel->setText(tr("Capturing packets..."));
@@ -796,6 +848,10 @@ void MainWindow::captureFinished() {
     CaptureWorker* worker = activeWorker;
     finishedElapsedMs = captureElapsed.elapsed();
     activeWorker = nullptr;
+    if (ui->captureProgressBar->maximum() == 0) { // Stop the busy indicator.
+        ui->captureProgressBar->setMaximum(1);
+        ui->captureProgressBar->setValue(1);
+    }
 
     ui->startCaptureButton->setText(tr("Start Capture"));
     ui->startCaptureButton->setEnabled(ui->deviceComboBox->count() > 0);
@@ -830,20 +886,47 @@ void MainWindow::flushPackets() {
     for (const PcapCapture::CapturedPacket& packet : packets) {
         statistics.add(packet.packet, packet.capturedLength);
     }
-    packetsCapturedThisRun += static_cast<int>(packets.size());
+    packetsCapturedThisRun += static_cast<qint64>(packets.size());
     hasUnsavedCapture = true;
     packetTableModel->appendPackets(std::move(packets));
+    discardOldPackets();
 
-    ui->captureProgressBar->setValue(packetsCapturedThisRun);
+    const int requested = ui->captureProgressBar->maximum();
+    if (requested > 0) {
+        ui->captureProgressBar->setValue(static_cast<int>(packetsCapturedThisRun));
+    }
     if (!activeWorker->isStopRequested()) {
-        ui->statusLabel->setText(tr("Captured packet %1 of %2.")
-                                     .arg(packetsCapturedThisRun)
-                                     .arg(ui->captureProgressBar->maximum()));
+        ui->statusLabel->setText(
+            requested > 0
+                ? tr("Captured packet %1 of %2.").arg(packetsCapturedThisRun).arg(requested)
+                : tr("Captured %1 packets.").arg(packetsCapturedThisRun));
     }
     if (ui->autoScrollCheckBox->isChecked()) {
         ui->packetTableView->scrollToBottom();
     }
     updateStats();
+}
+
+void MainWindow::discardOldPackets() {
+    const size_t count =
+        packetsToDiscard(packetRecords, packetTableModel->memoryUsage(), retentionLimits);
+    if (count == 0) {
+        return;
+    }
+
+    // If the selected packet goes away, keep showing its details instead of letting
+    // the view select another packet.
+    QTableView* view = ui->packetTableView;
+    const QModelIndex current = packetProxyModel->mapToSource(view->currentIndex());
+    if (current.isValid() && current.row() < static_cast<int>(count)) {
+        view->setCurrentIndex({});
+    }
+
+    const QPersistentModelIndex top = view->indexAt(QPoint(0, 0));
+    packetTableModel->discardOldest(count);
+    if (!ui->autoScrollCheckBox->isChecked() && top.isValid()) {
+        view->scrollTo(top, QAbstractItemView::PositionAtTop);
+    }
 }
 
 void MainWindow::clearPackets() {
@@ -962,7 +1045,7 @@ void MainWindow::openPcap() {
 }
 
 bool MainWindow::saveFile(const QString& title, const QString& defaultName, const QString& filter,
-                          QIODevice::OpenMode textMode, PacketWriter writer,
+                          QIODevice::OpenMode textMode, const PacketWriter& writer,
                           const QString& savedMessage, const QString& failedMessage) {
     const QString fileName = QFileDialog::getSaveFileName(this, title, defaultName, filter);
     if (fileName.isEmpty()) {
@@ -972,7 +1055,7 @@ bool MainWindow::saveFile(const QString& title, const QString& defaultName, cons
     // QSaveFile replaces the target only after everything was written, so a failed
     // save never leaves a truncated file or destroys an existing one.
     QSaveFile file(fileName);
-    if (file.open(QIODevice::WriteOnly | textMode) && writer(file, packetRecords) && file.commit()) {
+    if (file.open(QIODevice::WriteOnly | textMode) && writer(file) && file.commit()) {
         ui->statusLabel->setText(savedMessage);
         return true;
     }
@@ -988,7 +1071,10 @@ void MainWindow::saveLog() {
         return;
     }
     saveFile(tr("Save Capture Log"), QStringLiteral("capture_log.txt"),
-             tr("Text files (*.txt);;All files (*)"), QIODevice::Text, writeLog,
+             tr("Text files (*.txt);;All files (*)"), QIODevice::Text,
+             [this](QIODevice& file) {
+                 return writeLog(file, packetRecords, packetTableModel->packetNumber(0));
+             },
              tr("Capture log saved."), tr("Unable to save capture log."));
 }
 
@@ -1005,7 +1091,8 @@ void MainWindow::savePcap() {
         return;
     }
     if (saveFile(tr("Save PCAP"), QStringLiteral("capture.pcap"),
-                 tr("PCAP files (*.pcap);;All files (*)"), {}, writePcap,
+                 tr("PCAP files (*.pcap);;All files (*)"), {},
+                 [this](QIODevice& file) { return writePcap(file, packetRecords); },
                  tr("PCAP saved."), tr("Unable to save PCAP."))) {
         hasUnsavedCapture = false;
     }
@@ -1017,7 +1104,11 @@ void MainWindow::saveCsv() {
         return;
     }
     saveFile(tr("Save CSV"), QStringLiteral("capture.csv"), tr("CSV files (*.csv);;All files (*)"),
-             QIODevice::Text, writeCsv, tr("CSV saved."), tr("Unable to save CSV."));
+             QIODevice::Text,
+             [this](QIODevice& file) {
+                 return writeCsv(file, packetRecords, packetTableModel->packetNumber(0));
+             },
+             tr("CSV saved."), tr("Unable to save CSV."));
 }
 
 void MainWindow::applyDisplayFilter() {
@@ -1078,16 +1169,36 @@ void MainWindow::captureStats(int, int dropped, int interfaceDropped) {
     updateStats();
 }
 
+void MainWindow::updateNumberColumnWidth() {
+    // Resizing to the contents only considers some rows, which cuts off the numbers
+    // further down a long list.
+    QTableView* view = ui->packetTableView;
+    const int digits = static_cast<int>(
+        QString::number(packetTableModel->packetNumber(packetTableModel->rowCount())).size());
+    const int margin = 2 * (view->style()->pixelMetric(QStyle::PM_FocusFrameHMargin, nullptr, view) + 4);
+    const int bookmark = view->style()->pixelMetric(QStyle::PM_SmallIconSize, nullptr, view) + 4;
+    const int number = view->fontMetrics().horizontalAdvance(QString(digits, QChar('0')));
+    view->setColumnWidth(0, std::max(view->horizontalHeader()->sectionSizeHint(0),
+                                     number + bookmark + margin));
+}
+
 void MainWindow::updateStats() {
     QStringList protocolLines;
     for (const auto& [protocol, count] : statistics.protocolCounts()) {
         protocolLines << QStringLiteral("%1:%2").arg(protocol).arg(count);
     }
 
+    updateNumberColumnWidth();
+
+    QString packets = QString::number(statistics.packets());
+    if (static_cast<qint64>(packetRecords.size()) < statistics.packets()) {
+        packets = tr("%1 (last %2 kept)").arg(packets).arg(packetRecords.size());
+    }
+
     const qint64 elapsed = elapsedMilliseconds();
     ui->captureStatsLabel->setText(
         tr("Packets: %1 | Dropped: %2 | pps: %3 | B/s: %4 | %5")
-            .arg(statistics.packets())
+            .arg(packets)
             .arg(capturedPacketsDropped)
             .arg(statistics.packetsPerSecond(elapsed))
             .arg(statistics.bytesPerSecond(elapsed))
@@ -1116,10 +1227,9 @@ void MainWindow::toggleBookmark() {
     if (!current.isValid()) return;
     const QModelIndex sourceIndex = packetProxyModel->mapToSource(current);
     const int packetIndex = sourceIndex.data(Qt::UserRole).toInt();
-    if (bookmarkedPackets.contains(packetIndex)) {
-        bookmarkedPackets.remove(packetIndex);
-    } else {
-        bookmarkedPackets.insert(packetIndex);
+    const qint64 number = packetTableModel->packetNumber(packetIndex);
+    if (!bookmarkedPackets.remove(number)) {
+        bookmarkedPackets.insert(number);
     }
     packetTableModel->bookmarkChanged(packetIndex);
 }

@@ -112,7 +112,7 @@ The Npcap runtime is not bundled with the release ZIP. Install it from the
 ## Usage
 
 1. Select a network device.
-2. Set the packet count.
+2. Set the packet count, or 0 for no limit.
 3. Select a protocol filter, or enter a custom BPF expression.
 4. Click **Start Capture**.
 5. Click **Stop Capture** to stop the active capture.
@@ -213,6 +213,8 @@ tcp, udp, dns
 - PCAP export uses classic PCAP format with microsecond timestamps.
 - PCAP and PCAPNG files can be opened, but only PCAP can be saved. PCAPNG comments and name
   resolution data are not shown, and compressed files are not supported.
+- By default a capture keeps the last 100,000 packets, up to 512 MB, and discards older ones.
+  The number can be changed in Settings.
 - At most 200,000 packets or 512 MB are loaded from a file.
 - Capture statistics depend on the installed Npcap/WinPcap runtime.
 

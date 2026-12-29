@@ -709,5 +709,30 @@
         <source>The file is too large. Only the first %1 packets were loaded.</source>
         <translation>檔案過大，只載入前 %1 個封包。</translation>
     </message>
+    <message>
+        <location filename="../UI/mainwindow.ui"/>
+        <source>Unlimited</source>
+        <translation>不限</translation>
+    </message>
+    <message>
+        <location filename="../UI/mainwindow.cpp"/>
+        <source>Packets to keep:</source>
+        <translation>保留封包數：</translation>
+    </message>
+    <message>
+        <location filename="../UI/mainwindow.cpp"/>
+        <source>The oldest packets are discarded when a capture exceeds this number or 512 MB.</source>
+        <translation>擷取超過這個數量或 512 MB 時，會捨棄最舊的封包。</translation>
+    </message>
+    <message>
+        <location filename="../UI/mainwindow.cpp"/>
+        <source>Captured %1 packets.</source>
+        <translation>已擷取 %1 個封包。</translation>
+    </message>
+    <message>
+        <location filename="../UI/mainwindow.cpp"/>
+        <source>%1 (last %2 kept)</source>
+        <translation>%1（保留最後 %2 個）</translation>
+    </message>
 </context>
 </TS>

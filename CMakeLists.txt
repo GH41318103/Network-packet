@@ -26,6 +26,7 @@ add_executable(PacketCaptureQt
     core/PacketAnalysis.h
     core/PacketInfo.cpp
     core/PacketInfo.h
+    core/PacketRetention.h
     core/TcpStream.cpp
     core/TcpStream.h
 )
