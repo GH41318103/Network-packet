@@ -1,6 +1,7 @@
 #include "CaptureExport.h"
 
 #include "PacketAnalysis.h"
+#include "PacketInfo.h"
 
 #include <QCoreApplication>
 #include <QDataStream>
@@ -46,7 +47,7 @@ bool writeLog(QIODevice& device, const std::vector<CapturedPacket>& packets) {
                << destinationAddress(packet.packet) << '\t'
                << protocolName(packet.packet) << '\t'
                << packet.capturedLength << '\t'
-               << QString::fromStdString(packet.packet.summary()) << '\n';
+               << packetInfo(packet.packet) << '\n';
     }
     return finish(stream);
 }
@@ -63,7 +64,7 @@ bool writeCsv(QIODevice& device, const std::vector<CapturedPacket>& packets) {
                << csvEscape(destinationAddress(packet.packet)) << ','
                << csvEscape(protocolName(packet.packet)) << ','
                << packet.capturedLength << ','
-               << csvEscape(QString::fromStdString(packet.packet.summary())) << '\n';
+               << csvEscape(packetInfo(packet.packet)) << '\n';
     }
     return finish(stream);
 }

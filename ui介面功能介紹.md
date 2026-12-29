@@ -107,7 +107,7 @@ icmp or arp
 | Destination | 目的 IP 或 MAC 位址 |
 | Protocol | 判定出的主要協定 |
 | Length | 擷取到的封包長度 |
-| Info | 封包摘要資訊 |
+| Info | 封包重點：埠號與 TCP 旗標、DNS 查詢與結果、ARP、ICMP 等；滑鼠停留可看完整摘要 |
 
 封包列表支援：
 

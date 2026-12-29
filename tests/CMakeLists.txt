@@ -5,6 +5,7 @@ add_executable(PacketAnalysisTests
     ${PROJECT_SOURCE_DIR}/core/CaptureExport.cpp
     ${PROJECT_SOURCE_DIR}/core/CaptureImport.cpp
     ${PROJECT_SOURCE_DIR}/core/PacketAnalysis.cpp
+    ${PROJECT_SOURCE_DIR}/core/PacketInfo.cpp
     ${PROJECT_SOURCE_DIR}/core/TcpStream.cpp
 )
 

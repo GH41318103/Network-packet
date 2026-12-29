@@ -1,7 +1,11 @@
 #include "PacketAnalysis.h"
 
+#include "PacketInfo.h"
+
 #include <QCoreApplication>
 #include <QRegularExpression>
+
+#include <algorithm>
 
 QString formatMac(const EthernetHeader::Address& address) {
     QStringList parts;
@@ -104,7 +108,8 @@ bool addressMatches(const QString& address, const QString& value) {
 }
 
 bool textMatches(const Packet& packet, const QString& text) {
-    if (QString::fromStdString(packet.summary()).contains(text, Qt::CaseInsensitive)) {
+    if (QString::fromStdString(packet.summary()).contains(text, Qt::CaseInsensitive) ||
+        packetInfo(packet).contains(text, Qt::CaseInsensitive)) {
         return true;
     }
     QString rawAscii;
@@ -239,10 +244,16 @@ QString dnsTypeName(uint16_t type) {
     case 1: return "A";
     case 2: return "NS";
     case 5: return "CNAME";
+    case 6: return "SOA";
     case 12: return "PTR";
+    case 15: return "MX";
     case 16: return "TXT";
     case 28: return "AAAA";
     case 33: return "SRV";
+    case 41: return "OPT";
+    case 47: return "NSEC";
+    case 64: return "SVCB";
+    case 65: return "HTTPS";
     case 255: return "ANY";
     default: return QStringLiteral("TYPE%1").arg(type);
     }
@@ -255,6 +266,11 @@ QString dnsRdata(const std::vector<uint8_t>& bytes, size_t messageStart, size_t 
 
     if (type == 1 && length == 4) {
         return formatIPv4(readUint32(bytes, offset));
+    }
+    if (type == 28 && length == 16) {
+        std::array<uint8_t, 16> address{};
+        std::copy_n(bytes.begin() + offset, address.size(), address.begin());
+        return formatIPv6(address);
     }
     if (type == 12 || type == 2 || type == 5) {
         QString name;
@@ -344,6 +360,68 @@ QStringList parseDnsDetails(const std::vector<uint8_t>& bytes, size_t offset) {
     parseSection(authorityCount, QCoreApplication::translate("MainWindow", "Authority"));
     parseSection(additionalCount, QCoreApplication::translate("MainWindow", "Additional"));
     return lines;
+}
+
+QString dnsInfo(const std::vector<uint8_t>& bytes, size_t offset) {
+    if (offset + 12 > bytes.size()) return {};
+    const uint16_t flags = readUint16(bytes, offset + 2);
+    const uint16_t questionCount = readUint16(bytes, offset + 4);
+    const uint16_t answerCount = readUint16(bytes, offset + 6);
+    const bool isResponse = (flags & 0x8000) != 0;
+
+    // "A example.com" for the first question or, as mDNS responses have none, answer.
+    QString subject;
+    const auto describe = [](uint16_t type, const QString& name) {
+        return dnsTypeName(type) + ' ' + (name.isEmpty() ? QStringLiteral(".") : name);
+    };
+
+    size_t position = offset + 12;
+    for (uint16_t i = 0; i < questionCount; ++i) {
+        QString name;
+        size_t next;
+        if (!readDnsName(bytes, offset, position, name, next) || next + 4 > bytes.size()) return {};
+        if (i == 0) subject = describe(readUint16(bytes, next), name);
+        position = next + 4;
+    }
+    if (questionCount > 1) subject += QStringLiteral(" (+%1 more)").arg(questionCount - 1);
+
+    constexpr int maxValues = 3;
+    QStringList values;
+    int hiddenValues = 0;
+    for (uint16_t i = 0; isResponse && i < answerCount; ++i) {
+        QString name;
+        size_t next;
+        if (!readDnsName(bytes, offset, position, name, next) || next + 10 > bytes.size()) break;
+        const uint16_t type = readUint16(bytes, next);
+        const uint16_t length = readUint16(bytes, next + 8);
+        if (subject.isEmpty()) subject = describe(type, name);
+        // Only the types whose value is an address or a name are readable here.
+        const bool readable = type == 1 || type == 2 || type == 5 || type == 12 || type == 28 || type == 33;
+        const QString value = readable ? dnsRdata(bytes, offset, next + 10, type, length) : QString();
+        if (!value.isEmpty()) {
+            values.size() < maxValues ? void(values << value) : void(++hiddenValues);
+        }
+        position = next + 10 + length;
+    }
+
+    QString info = isResponse ? QStringLiteral("response") : QStringLiteral("query");
+    if (!subject.isEmpty()) info += ' ' + subject;
+    if (!values.isEmpty()) info += QStringLiteral(" → ") + values.join(", ");
+    if (hiddenValues > 0) info += QStringLiteral(" (+%1 more)").arg(hiddenValues);
+    if (isResponse) {
+        switch (flags & 0x0F) {
+        case 0: break;
+        case 2: info += QStringLiteral(" [server failure]"); break;
+        case 3: info += QStringLiteral(" [no such name]"); break;
+        case 5: info += QStringLiteral(" [refused]"); break;
+        default: info += QStringLiteral(" [error %1]").arg(flags & 0x0F); break;
+        }
+    }
+    // Names come from the network and must not break the line or an exported file.
+    for (QChar& character : info) {
+        if (!character.isPrint()) character = '.';
+    }
+    return info;
 }
 
 size_t udpPayloadOffset(const Packet& packet) {

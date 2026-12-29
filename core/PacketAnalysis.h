@@ -24,6 +24,10 @@ bool displayFilterMatches(const Packet& packet, const QString& filter);
 // offset is where the DNS message starts in bytes.
 QStringList parseDnsDetails(const std::vector<uint8_t>& bytes, size_t offset);
 
+// One-line description such as "query A example.com", or an empty string if the
+// message cannot be decoded.
+QString dnsInfo(const std::vector<uint8_t>& bytes, size_t offset);
+
 size_t udpPayloadOffset(const Packet& packet);
 
 // TCP payload without any link-layer padding.

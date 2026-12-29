@@ -2,6 +2,7 @@
 #include "CaptureImport.h"
 #include "CaptureStatistics.h"
 #include "PacketAnalysis.h"
+#include "PacketInfo.h"
 #include "PacketParser.h"
 #include "TcpStream.h"
 
@@ -688,6 +689,109 @@ private slots:
         QVERIFY(import(file, {3, 135}).warning.isEmpty());
         QCOMPARE(import(file, {2, 1000}).packets.size(), size_t(2));
         QCOMPARE(import(file, {10, 134}).packets.size(), size_t(2));
+    }
+
+    void infoTcp() {
+        QCOMPARE(packetInfo(segment(true, 1, "", 0, SYN).packet), QString("5000 → 80 [SYN] Len=0"));
+        QCOMPARE(packetInfo(segment(false, 1, "", 2, SYN | ACK).packet),
+                 QString("80 → 5000 [SYN, ACK] Len=0"));
+        QCOMPARE(packetInfo(segment(true, 1, "abc", 2, 0x19).packet),
+                 QString("5000 → 80 [FIN, PSH, ACK] Len=3"));
+        QCOMPARE(packetInfo(parse(ethernet(0x0800) + ipv4(6, tcp(1, 2)) + Bytes(6, 0))),
+                 QString("1 → 2 [ACK] Len=0")); // Padding is not data.
+    }
+
+    void infoDns() {
+        const auto info = [](const Bytes& message, uint16_t port = 53) {
+            return packetInfo(udpPacket(port, 50000, message));
+        };
+        QCOMPARE(info(dnsResponse(1, {93, 184, 216, 34})),
+                 QString("DNS response A example.com → 93.184.216.34"));
+        Bytes address(16, 0);
+        address[0] = 0xFE;
+        address[1] = 0x80;
+        address[15] = 1;
+        QCOMPARE(info(dnsResponse(28, address)),
+                 QString("DNS response AAAA example.com → FE80:0000:0000:0000:0000:0000:0000:0001"));
+        QCOMPARE(info(dnsResponse(16, {2, 'h', 'i'})), QString("DNS response TXT example.com"));
+
+        Bytes message = dnsResponse(1, {1, 2, 3, 4});
+        message[2] = 0x01; // Query
+        QCOMPARE(info(message), QString("DNS query A example.com"));
+        message[2] = 0x81;
+        message[3] = 0x83; // No such name
+        message[7] = 0;    // No answers
+        QCOMPARE(info(message), QString("DNS response A example.com [no such name]"));
+
+        // mDNS responses carry answers without a question.
+        const Bytes mdns = Bytes{0, 0, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 0, 2, 'm', '%', 5} + text("local") +
+                           Bytes{0, 0, 1, 0, 1, 0, 0, 0, 9, 0, 4, 10, 0, 0, 7};
+        QCOMPARE(info(mdns, 5353), QString("mDNS response A m%.local → 10.0.0.7"));
+
+        // Control characters in names must not reach the table or exported files.
+        Bytes hostile = dnsResponse(1, {1, 2, 3, 4});
+        hostile[13] = '\n';
+        QCOMPARE(info(hostile), QString("DNS response A .xample.com → 1.2.3.4"));
+
+        // Undecodable messages are shown as plain UDP.
+        QCOMPARE(info({1, 2, 3}), QString("53 → 50000 Len=3"));
+        for (size_t length = 0; length < message.size(); ++length) {
+            QVERIFY(!info(Bytes(message.begin(), message.begin() + length)).isEmpty());
+        }
+    }
+
+    void infoLimitsDnsAnswers() {
+        Bytes message = dnsResponse(1, {1, 1, 1, 1});
+        const Bytes answer(message.end() - 16, message.end());
+        for (int i = 0; i < 4; ++i) message = message + answer;
+        message[7] = 5;
+        QCOMPARE(packetInfo(udpPacket(53, 1, message)),
+                 QString("DNS response A example.com → 1.1.1.1, 1.1.1.1, 1.1.1.1 (+2 more)"));
+    }
+
+    void infoUdpAndArp() {
+        QCOMPARE(packetInfo(udpPacket(50000, 1900, text("abcd"))), QString("50000 → 1900 Len=4"));
+        const Bytes addresses = Bytes{2, 0, 0, 0, 0, 9, 10, 0, 0, 2, 0, 0, 0, 0, 0, 0, 10, 0, 0, 1};
+        const auto arp = [&](uint8_t operation) {
+            return parse(ethernet(0x0806) + Bytes{0, 1, 8, 0, 6, 4, 0, operation} + addresses);
+        };
+        QCOMPARE(packetInfo(arp(1)), QString("Who has 10.0.0.1? Tell 10.0.0.2"));
+        QCOMPARE(packetInfo(arp(2)), QString("10.0.0.2 is at 02:00:00:00:00:09"));
+        QCOMPARE(packetInfo(parse(ethernet(0x0806) + Bytes(28, 0))),
+                 QString("Gratuitous ARP for 0.0.0.0"));
+    }
+
+    void infoIcmp() {
+        const auto icmp = [](const Bytes& message) {
+            return packetInfo(parse(ethernet(0x0800) + ipv4(1, message)));
+        };
+        QCOMPARE(icmp({8, 0, 0, 0, 0, 1, 1, 2}), QString("ICMP Echo request id=1 seq=258"));
+        QCOMPARE(icmp({0, 0, 0, 0, 0, 1, 0, 7}), QString("ICMP Echo reply id=1 seq=7"));
+        QCOMPARE(icmp({3, 3, 0, 0, 0, 0, 0, 0}), QString("ICMP Port unreachable"));
+        QCOMPARE(icmp({42, 1}), QString("ICMP type=42 code=1"));
+        QCOMPARE(icmp({}), QString("ICMP"));
+        QCOMPARE(packetInfo(parse(ethernet(0x86DD) + ipv6(58, Bytes{135, 0, 0, 0, 0, 0, 0, 0} + Bytes(15, 0) + Bytes{5}))),
+                 QString("ICMPv6 Neighbor solicitation for 0000:0000:0000:0000:0000:0000:0000:0005"));
+    }
+
+    void infoOther() {
+        QCOMPARE(packetInfo(parse(ethernet(0x0800) + ipv4(47, {}))), QString("GRE"));
+        QCOMPARE(packetInfo(parse(ethernet(0x0800) + ipv4(200, {}))), QString("IP protocol 200"));
+        QCOMPARE(packetInfo(parse(ethernet(0x8100))), QString("VLAN tagged (0x8100)"));
+        QCOMPARE(packetInfo(parse(ethernet(0x1234))), QString("EtherType 0x1234"));
+        QCOMPARE(packetInfo(parse(Bytes(5, 0))), QString("5 bytes"));
+
+        Bytes fragment = ethernet(0x0800) + ipv4(17, udp(1, 2));
+        fragment[21] = 185;
+        QCOMPARE(packetInfo(parse(fragment)), QString("UDP (fragment, offset 1480, last)"));
+        fragment[20] = 0x20;
+        fragment[21] = 0;
+        QCOMPARE(packetInfo(parse(fragment)), QString("1 → 2 Len=0 (fragment, offset 0)"));
+    }
+
+    void filterFindsInfoText() {
+        QVERIFY(displayFilterMatches(segment(true, 1, "", 0, SYN).packet, "[syn]"));
+        QVERIFY(!displayFilterMatches(segment(true, 1, "", 0, ACK).packet, "[syn]"));
     }
 
     void statisticsAccumulate() {

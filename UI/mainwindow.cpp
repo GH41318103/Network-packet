@@ -4,6 +4,7 @@
 #include "CaptureExport.h"
 #include "CaptureImport.h"
 #include "PacketAnalysis.h"
+#include "PacketInfo.h"
 #include "PcapCapture.h"
 #include "TcpStream.h"
 
@@ -265,7 +266,7 @@ public:
             return index.row();
         }
         if (role == Qt::ToolTipRole) {
-            return QString::fromStdString(packet.packet.summary());
+            return packetInfo(packet.packet) + '\n' + QString::fromStdString(packet.packet.summary());
         }
         if (role == Qt::DecorationRole && index.column() == 0 &&
             bookmarks->contains(index.row())) {
@@ -303,7 +304,7 @@ public:
         case 3: return destinationAddress(packet.packet);
         case 4: return protocolName(packet.packet);
         case 5: return packet.capturedLength;
-        case 6: return QString::fromStdString(packet.packet.summary());
+        case 6: return packetInfo(packet.packet);
         default: return {};
         }
     }

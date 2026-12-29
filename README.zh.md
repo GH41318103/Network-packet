@@ -186,6 +186,7 @@ tcp, udp, dns
 |   |-- CaptureImport.cpp / .h
 |   |-- CaptureStatistics.h
 |   |-- PacketAnalysis.cpp / .h
+|   |-- PacketInfo.cpp / .h
 |   `-- TcpStream.cpp / .h
 |-- tests/
 |   |-- CMakeLists.txt
@@ -209,6 +210,7 @@ tcp, udp, dns
 - `core/PacketAnalysis.cpp`: 不依賴 UI 的格式化、display filter、DNS 解碼與 TCP payload 擷取
 - `core/CaptureExport.cpp`: PCAP、CSV 與文字記錄的寫入
 - `core/CaptureImport.cpp`: PCAP 與 PCAPNG 檔讀取
+- `core/PacketInfo.cpp`: Info 欄的單行說明
 - `core/TcpStream.cpp`: TCP 對話重組
 - `core/CaptureStatistics.h`: 逐封包累加的統計與速率
 - `include/PcapCapture.h`: 裝置列舉、擷取、BPF、callback、停止與統計
