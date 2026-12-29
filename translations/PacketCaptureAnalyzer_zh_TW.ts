@@ -649,5 +649,90 @@
         <source>Toggle Bookmark</source>
         <translation>切換書籤</translation>
     </message>
+    <message>
+        <location filename="../UI/mainwindow.cpp"/>
+        <source>The packets come from interfaces with different link types and cannot be saved in one PCAP file. Clear the list and capture from one interface.</source>
+        <translation>這些封包來自不同連結層類型的介面，無法存成同一個 PCAP 檔。請清除列表後，只從單一介面重新擷取。</translation>
+    </message>
+    <message>
+        <location filename="../UI/mainwindow.cpp"/>
+        <source>Npcap is not available. Install it from https://npcap.com and click Refresh Devices.</source>
+        <translation>無法使用 Npcap。請從 https://npcap.com 安裝，再按「重新整理介面」。</translation>
+    </message>
+    <message>
+        <location filename="../UI/mainwindow.cpp"/>
+        <source>Fragment offset</source>
+        <translation>分片位移</translation>
+    </message>
+    <message>
+        <location filename="../UI/mainwindow.cpp"/>
+        <source>[%1 bytes missing from the capture]</source>
+        <translation>[擷取中缺少 %1 個位元組]</translation>
+    </message>
+    <message>
+        <location filename="../UI/mainwindow.ui"/>
+        <source>Open PCAP</source>
+        <translation>開啟 PCAP</translation>
+    </message>
+    <message>
+        <location filename="../UI/mainwindow.cpp"/>
+        <source>Capture files (*.pcap *.pcapng *.cap);;All files (*)</source>
+        <translation>擷取檔 (*.pcap *.pcapng *.cap);;所有檔案 (*)</translation>
+    </message>
+    <message>
+        <location filename="../UI/mainwindow.cpp"/>
+        <source>The captured packets have not been saved as PCAP and will be discarded. Continue?</source>
+        <translation>擷取到的封包尚未存成 PCAP，繼續將會捨棄。要繼續嗎？</translation>
+    </message>
+    <message>
+        <location filename="../UI/mainwindow.cpp"/>
+        <source>Opened %1 packets from %2.</source>
+        <translation>已從 %2 開啟 %1 個封包。</translation>
+    </message>
+    <message>
+        <location filename="../UI/mainwindow.cpp"/>
+        <source>Unable to open PCAP.</source>
+        <translation>無法開啟 PCAP。</translation>
+    </message>
+    <message>
+        <location filename="../UI/mainwindow.cpp"/>
+        <source>The file is not a PCAP or PCAPNG capture.</source>
+        <translation>這不是 PCAP 或 PCAPNG 擷取檔。</translation>
+    </message>
+    <message>
+        <location filename="../UI/mainwindow.cpp"/>
+        <source>The file is incomplete or damaged. Only the first %1 packets were loaded.</source>
+        <translation>檔案不完整或已損毀，只載入前 %1 個封包。</translation>
+    </message>
+    <message>
+        <location filename="../UI/mainwindow.cpp"/>
+        <source>The file is too large. Only the first %1 packets were loaded.</source>
+        <translation>檔案過大，只載入前 %1 個封包。</translation>
+    </message>
+    <message>
+        <location filename="../UI/mainwindow.ui"/>
+        <source>Unlimited</source>
+        <translation>不限</translation>
+    </message>
+    <message>
+        <location filename="../UI/mainwindow.cpp"/>
+        <source>Packets to keep:</source>
+        <translation>保留封包數：</translation>
+    </message>
+    <message>
+        <location filename="../UI/mainwindow.cpp"/>
+        <source>The oldest packets are discarded when a capture exceeds this number or 512 MB.</source>
+        <translation>擷取超過這個數量或 512 MB 時，會捨棄最舊的封包。</translation>
+    </message>
+    <message>
+        <location filename="../UI/mainwindow.cpp"/>
+        <source>Captured %1 packets.</source>
+        <translation>已擷取 %1 個封包。</translation>
+    </message>
+    <message>
+        <location filename="../UI/mainwindow.cpp"/>
+        <source>%1 (last %2 kept)</source>
+        <translation>%1（保留最後 %2 個）</translation>
+    </message>
 </context>
 </TS>

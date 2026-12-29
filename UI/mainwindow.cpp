@@ -1,29 +1,32 @@
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
 
+#include "CaptureExport.h"
+#include "CaptureImport.h"
+#include "PacketAnalysis.h"
+#include "PacketInfo.h"
 #include "PcapCapture.h"
+#include "TcpStream.h"
 
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QClipboard>
 #include <QColor>
 #include <QCoreApplication>
-#include <QDataStream>
-#include <QDateTime>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFile>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QHeaderView>
 #include <QItemSelectionModel>
-#include <QMetaType>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPalette>
 #include <QPushButton>
+#include <QSaveFile>
 #include <QSettings>
-#include <QRegularExpression>
 #include <QSortFilterProxyModel>
 #include <QSpinBox>
 #include <QStyle>
@@ -33,7 +36,6 @@
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTextEdit>
-#include <QTextStream>
 #include <QTreeWidget>
 #include <QTableView>
 #include <QTimer>
@@ -42,100 +44,23 @@
 
 #include <atomic>
 #include <algorithm>
-#include <map>
+#include <cstddef>
+#include <iterator>
 #include <mutex>
 #include <set>
+#include <tuple>
 #include <utility>
-
-Q_DECLARE_METATYPE(PcapCapture::CapturedPacket)
 
 namespace {
 
-QString formatMac(const EthernetHeader::Address& address) {
-    QStringList parts;
-    for (uint8_t byte : address) {
-        parts << QString("%1").arg(byte, 2, 16, QChar('0')).toUpper();
-    }
-    return parts.join(':');
-}
+constexpr int FLUSH_INTERVAL_MS = 100;
+constexpr int MIN_RETAINED_PACKETS = 1000;
+constexpr int MAX_RETAINED_PACKETS = 1000000;
 
-QString formatIPv4(uint32_t address) {
-    return QStringLiteral("%1.%2.%3.%4")
-        .arg((address >> 24) & 0xFF)
-        .arg((address >> 16) & 0xFF)
-        .arg((address >> 8) & 0xFF)
-        .arg(address & 0xFF);
-}
-
-QString formatIPv6(const std::array<uint8_t, 16>& address) {
-    QStringList groups;
-    for (size_t i = 0; i < address.size(); i += 2) {
-        groups << QString("%1%2")
-                      .arg(address[i], 2, 16, QChar('0'))
-                      .arg(address[i + 1], 2, 16, QChar('0'))
-                      .toUpper();
-    }
-    return groups.join(':');
-}
-
-QString sourceAddress(const Packet& packet) {
-    if (packet.hasIPv4) {
-        return formatIPv4(packet.ipv4.sourceAddress);
-    }
-    if (packet.hasIPv6) {
-        return formatIPv6(packet.ipv6.sourceAddress);
-    }
-    if (packet.hasARP) {
-        return formatIPv4(packet.arp.senderIp);
-    }
-    if (packet.hasEthernet) {
-        return formatMac(packet.ethernet.source);
-    }
-    return QStringLiteral("-");
-}
-
-QString destinationAddress(const Packet& packet) {
-    if (packet.hasIPv4) {
-        return formatIPv4(packet.ipv4.destinationAddress);
-    }
-    if (packet.hasIPv6) {
-        return formatIPv6(packet.ipv6.destinationAddress);
-    }
-    if (packet.hasARP) {
-        return formatIPv4(packet.arp.targetIp);
-    }
-    if (packet.hasEthernet) {
-        return formatMac(packet.ethernet.destination);
-    }
-    return QStringLiteral("-");
-}
-
-QString protocolName(const Packet& packet) {
-    if (packet.hasTCP) {
-        return QStringLiteral("TCP");
-    }
-    if (packet.hasUDP) {
-        return QStringLiteral("UDP");
-    }
-    if (packet.hasARP) {
-        return QStringLiteral("ARP");
-    }
-    if (packet.hasIPv4) {
-        return QStringLiteral("IPv4");
-    }
-    if (packet.hasIPv6) {
-        return QStringLiteral("IPv6");
-    }
-    if (packet.hasEthernet) {
-        return QStringLiteral("Ethernet");
-    }
-    return QStringLiteral("Raw");
-}
-
-QString formatTime(const PcapCapture::CapturedPacket& packet) {
-    const qint64 milliseconds = packet.timestampSeconds * 1000 +
-                                packet.timestampMicroseconds / 1000;
-    return QDateTime::fromMSecsSinceEpoch(milliseconds).toString(QStringLiteral("HH:mm:ss.zzz"));
+int retainedPacketsSetting(const QSettings& settings) {
+    const int defaultValue = static_cast<int>(RetentionLimits().packets);
+    return std::clamp(settings.value(QStringLiteral("capture/retainedPackets"), defaultValue).toInt(),
+                      MIN_RETAINED_PACKETS, MAX_RETAINED_PACKETS);
 }
 
 QString formatDetail(const PcapCapture::CapturedPacket& capturedPacket) {
@@ -227,239 +152,6 @@ QString filterExpression(const QString& protocol) {
     return {};
 }
 
-bool displayFilterMatches(const PcapCapture::CapturedPacket& packet, const QString& filter) {
-    const QString normalized = filter.trimmed().toLower();
-    if (normalized.isEmpty()) {
-        return true;
-    }
-    if (normalized.contains(',')) {
-        for (const QString& alternative : normalized.split(',', Qt::SkipEmptyParts)) {
-            if (displayFilterMatches(packet, alternative)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    const Packet& parsed = packet.packet;
-    const QString source = sourceAddress(parsed).toLower();
-    const QString destination = destinationAddress(parsed).toLower();
-    const QString summary = QString::fromStdString(parsed.summary()).toLower();
-    const QString protocol = protocolName(parsed).toLower();
-    QString rawAscii;
-    for (uint8_t byte : parsed.rawData) {
-        rawAscii += (byte >= 32 && byte <= 126) ? QChar(byte) : QChar('.');
-    }
-    const QString searchable = summary + " " + rawAscii.toLower();
-
-    for (const QString& term : normalized.split(QRegularExpression("\\s+"), Qt::SkipEmptyParts)) {
-        if (term == "tcp" && !parsed.hasTCP) return false;
-        if (term == "udp" && !parsed.hasUDP) return false;
-        if (term == "arp" && !parsed.hasARP) return false;
-        if (term == "ipv4" && !parsed.hasIPv4) return false;
-        if (term == "ipv6" && !parsed.hasIPv6) return false;
-        if (term == "icmp" && !(parsed.hasIPv4 && parsed.ipv4.protocol == 1)) return false;
-        if ((term == "dns" || term == "mdns") &&
-            !(parsed.hasUDP && (parsed.udp.sourcePort == 53 || parsed.udp.destinationPort == 53 ||
-                                parsed.udp.sourcePort == 5353 || parsed.udp.destinationPort == 5353))) {
-            return false;
-        }
-        if (term == "port") continue;
-        if (term == "host") continue;
-        if (term == "src") continue;
-        if (term == "dst") continue;
-        if (term == "contains") continue;
-        if (term.startsWith("port=")) {
-            const int port = term.mid(5).toInt();
-            if (!((parsed.hasTCP && (parsed.tcp.sourcePort == port || parsed.tcp.destinationPort == port)) ||
-                  (parsed.hasUDP && (parsed.udp.sourcePort == port || parsed.udp.destinationPort == port)))) {
-                return false;
-            }
-        } else if (term.startsWith("host=")) {
-            const QString value = term.mid(5);
-            if (!source.contains(value) && !destination.contains(value)) return false;
-        } else if (term.startsWith("src=")) {
-            if (!source.contains(term.mid(4))) return false;
-        } else if (term.startsWith("dst=")) {
-            if (!destination.contains(term.mid(4))) return false;
-        } else if (term.startsWith("contains=")) {
-            if (!searchable.contains(term.mid(9))) return false;
-        } else if (!protocol.contains(term) && !source.contains(term) &&
-                   !destination.contains(term) && !searchable.contains(term)) {
-            return false;
-        }
-    }
-
-    return true;
-}
-
-uint16_t readUint16(const std::vector<uint8_t>& bytes, size_t offset) {
-    if (offset + 1 >= bytes.size()) return 0;
-    return static_cast<uint16_t>((bytes[offset] << 8) | bytes[offset + 1]);
-}
-
-uint32_t readUint32(const std::vector<uint8_t>& bytes, size_t offset) {
-    if (offset + 3 >= bytes.size()) return 0;
-    return (static_cast<uint32_t>(bytes[offset]) << 24) |
-           (static_cast<uint32_t>(bytes[offset + 1]) << 16) |
-           (static_cast<uint32_t>(bytes[offset + 2]) << 8) |
-           static_cast<uint32_t>(bytes[offset + 3]);
-}
-
-bool readDnsName(const std::vector<uint8_t>& bytes, size_t offset,
-                 QString& name, size_t& nextOffset) {
-    QStringList labels;
-    size_t position = offset;
-    bool jumped = false;
-    nextOffset = offset;
-    int steps = 0;
-
-    while (position < bytes.size() && steps++ < 128) {
-        const uint8_t length = bytes[position];
-        if (length == 0) {
-            if (!jumped) nextOffset = position + 1;
-            name = labels.join('.');
-            return true;
-        }
-        if ((length & 0xC0) == 0xC0) {
-            if (position + 1 >= bytes.size()) return false;
-            const size_t pointer = ((length & 0x3F) << 8) | bytes[position + 1];
-            if (!jumped) nextOffset = position + 2;
-            position = pointer;
-            jumped = true;
-            continue;
-        }
-        if ((length & 0xC0) != 0 || position + length >= bytes.size()) {
-            return false;
-        }
-        ++position;
-        labels << QString::fromLatin1(
-            reinterpret_cast<const char*>(bytes.data() + position), length);
-        position += length;
-    }
-    return false;
-}
-
-QString dnsTypeName(uint16_t type) {
-    switch (type) {
-    case 1: return "A";
-    case 2: return "NS";
-    case 5: return "CNAME";
-    case 12: return "PTR";
-    case 16: return "TXT";
-    case 28: return "AAAA";
-    case 33: return "SRV";
-    case 255: return "ANY";
-    default: return QStringLiteral("TYPE%1").arg(type);
-    }
-}
-
-QString dnsRdata(const std::vector<uint8_t>& bytes, size_t offset,
-                 uint16_t type, uint16_t length) {
-    const size_t end = offset + length;
-    if (end > bytes.size()) return {};
-
-    if (type == 1 && length == 4) {
-        return formatIPv4(readUint32(bytes, offset));
-    }
-    if (type == 12 || type == 2 || type == 5) {
-        QString name;
-        size_t next;
-        if (readDnsName(bytes, offset, name, next)) return name;
-    }
-    if (type == 33 && length >= 6) {
-        const uint16_t priority = readUint16(bytes, offset);
-        const uint16_t weight = readUint16(bytes, offset + 2);
-        const uint16_t port = readUint16(bytes, offset + 4);
-        QString target;
-        size_t next;
-        if (readDnsName(bytes, offset + 6, target, next)) {
-            return QStringLiteral("%1 %2 %3 %4").arg(priority).arg(weight).arg(port).arg(target);
-        }
-    }
-    if (type == 16) {
-        QStringList strings;
-        size_t position = offset;
-        while (position < end) {
-            const uint8_t lengthByte = bytes[position++];
-            if (position + lengthByte > end) break;
-            strings << QString::fromLatin1(
-                reinterpret_cast<const char*>(bytes.data() + position), lengthByte);
-            position += lengthByte;
-        }
-        return strings.join(" | ");
-    }
-
-    QString hex;
-    for (size_t i = offset; i < end; ++i) {
-        hex += QString("%1").arg(bytes[i], 2, 16, QChar('0')).toUpper();
-    }
-    return hex;
-}
-
-QStringList parseDnsDetails(const std::vector<uint8_t>& bytes, size_t offset) {
-    QStringList lines;
-    if (offset + 12 > bytes.size()) return lines;
-
-    const uint16_t flags = readUint16(bytes, offset + 2);
-    const uint16_t questionCount = readUint16(bytes, offset + 4);
-    const uint16_t answerCount = readUint16(bytes, offset + 6);
-    const uint16_t authorityCount = readUint16(bytes, offset + 8);
-    const uint16_t additionalCount = readUint16(bytes, offset + 10);
-    lines << QCoreApplication::translate("MainWindow", "DNS flags: 0x%1")
-                 .arg(flags, 4, 16, QChar('0')).toUpper()
-          << QCoreApplication::translate("MainWindow", "Questions: %1, Answers: %2, Authority: %3, Additional: %4")
-                 .arg(questionCount).arg(answerCount).arg(authorityCount).arg(additionalCount);
-
-    size_t position = offset + 12;
-    for (uint16_t i = 0; i < questionCount; ++i) {
-        QString name;
-        size_t next;
-        if (!readDnsName(bytes, position, name, next)) break;
-        position = next;
-        if (position + 4 > bytes.size()) break;
-        const uint16_t type = readUint16(bytes, position);
-        const uint16_t klass = readUint16(bytes, position + 2);
-        lines << QCoreApplication::translate("MainWindow", "Question: %1 %2 class=%3")
-                     .arg(name).arg(dnsTypeName(type)).arg(klass);
-        position += 4;
-    }
-
-    const auto parseSection = [&](uint16_t count, const QString& section) {
-        for (uint16_t i = 0; i < count; ++i) {
-            QString name;
-            size_t next;
-            if (!readDnsName(bytes, position, name, next)) return;
-            position = next;
-            if (position + 10 > bytes.size()) return;
-            const uint16_t type = readUint16(bytes, position);
-            const uint16_t klass = readUint16(bytes, position + 2);
-            const uint32_t ttl = readUint32(bytes, position + 4);
-            const uint16_t length = readUint16(bytes, position + 8);
-            position += 10;
-            const QString rdata = dnsRdata(bytes, position, type, length);
-            lines << QCoreApplication::translate("MainWindow", "%1: %2 %3 ttl=%4 %5")
-                         .arg(section).arg(name).arg(dnsTypeName(type)).arg(ttl).arg(rdata);
-            position += length;
-        }
-    };
-
-    parseSection(answerCount, QCoreApplication::translate("MainWindow", "Answer"));
-    parseSection(authorityCount, QCoreApplication::translate("MainWindow", "Authority"));
-    parseSection(additionalCount, QCoreApplication::translate("MainWindow", "Additional"));
-    return lines;
-}
-
-size_t udpPayloadOffset(const Packet& packet) {
-    if (packet.hasIPv4) {
-        return EthernetHeader::SIZE + packet.ipv4.headerLength() + 8;
-    }
-    if (packet.hasIPv6) {
-        return EthernetHeader::SIZE + IPv6Header::SIZE + 8;
-    }
-    return 0;
-}
-
 void addDetailItem(QTreeWidgetItem* parent, const QString& field,
                    const QString& value, size_t offset, size_t length) {
     auto* item = new QTreeWidgetItem(parent);
@@ -472,6 +164,7 @@ void addDetailItem(QTreeWidgetItem* parent, const QString& field,
 void populateDetailTree(QTreeWidget* tree, const PcapCapture::CapturedPacket& captured) {
     tree->clear();
     const Packet& packet = captured.packet;
+    const size_t networkOffset = packet.linkHeaderLength;
 
     auto* frame = new QTreeWidgetItem(tree);
     frame->setText(0, QCoreApplication::translate("MainWindow", "Frame"));
@@ -494,24 +187,25 @@ void populateDetailTree(QTreeWidget* tree, const PcapCapture::CapturedPacket& ca
     if (packet.hasIPv4) {
         auto* ipv4 = new QTreeWidgetItem(tree);
         ipv4->setText(0, QCoreApplication::translate("MainWindow", "IPv4"));
-        addDetailItem(ipv4, QCoreApplication::translate("MainWindow", "Source"), formatIPv4(packet.ipv4.sourceAddress), 26, 4);
-        addDetailItem(ipv4, QCoreApplication::translate("MainWindow", "Destination"), formatIPv4(packet.ipv4.destinationAddress), 30, 4);
-        addDetailItem(ipv4, QCoreApplication::translate("MainWindow", "TTL"), QString::number(packet.ipv4.ttl), 22, 1);
-        addDetailItem(ipv4, QCoreApplication::translate("MainWindow", "Protocol"), QString::number(packet.ipv4.protocol), 23, 1);
+        addDetailItem(ipv4, QCoreApplication::translate("MainWindow", "Source"), formatIPv4(packet.ipv4.sourceAddress), networkOffset + 12, 4);
+        addDetailItem(ipv4, QCoreApplication::translate("MainWindow", "Destination"), formatIPv4(packet.ipv4.destinationAddress), networkOffset + 16, 4);
+        addDetailItem(ipv4, QCoreApplication::translate("MainWindow", "TTL"), QString::number(packet.ipv4.ttl), networkOffset + 8, 1);
+        addDetailItem(ipv4, QCoreApplication::translate("MainWindow", "Protocol"), QString::number(packet.ipv4.protocol), networkOffset + 9, 1);
+        if (packet.ipv4.isFragment()) {
+            addDetailItem(ipv4, QCoreApplication::translate("MainWindow", "Fragment offset"), QString::number(packet.ipv4.fragmentOffset), networkOffset + 6, 2);
+        }
     }
 
     if (packet.hasIPv6) {
         auto* ipv6 = new QTreeWidgetItem(tree);
         ipv6->setText(0, QCoreApplication::translate("MainWindow", "IPv6"));
-        addDetailItem(ipv6, QCoreApplication::translate("MainWindow", "Source"), formatIPv6(packet.ipv6.sourceAddress), 22, 16);
-        addDetailItem(ipv6, QCoreApplication::translate("MainWindow", "Destination"), formatIPv6(packet.ipv6.destinationAddress), 38, 16);
-        addDetailItem(ipv6, QCoreApplication::translate("MainWindow", "Next header"), QString::number(packet.ipv6.nextHeader), 20, 1);
+        addDetailItem(ipv6, QCoreApplication::translate("MainWindow", "Source"), formatIPv6(packet.ipv6.sourceAddress), networkOffset + 8, 16);
+        addDetailItem(ipv6, QCoreApplication::translate("MainWindow", "Destination"), formatIPv6(packet.ipv6.destinationAddress), networkOffset + 24, 16);
+        addDetailItem(ipv6, QCoreApplication::translate("MainWindow", "Next header"), QString::number(packet.ipv6.nextHeader), networkOffset + 6, 1);
     }
 
     if (packet.hasTCP) {
-        const size_t tcpOffset = packet.hasIPv4
-                                     ? EthernetHeader::SIZE + packet.ipv4.headerLength()
-                                     : EthernetHeader::SIZE + IPv6Header::SIZE;
+        const size_t tcpOffset = packet.transportOffset();
         auto* tcp = new QTreeWidgetItem(tree);
         tcp->setText(0, QCoreApplication::translate("MainWindow", "TCP"));
         addDetailItem(tcp, QCoreApplication::translate("MainWindow", "Source port"), QString::number(packet.tcp.sourcePort), tcpOffset, 2);
@@ -523,9 +217,7 @@ void populateDetailTree(QTreeWidget* tree, const PcapCapture::CapturedPacket& ca
     }
 
     if (packet.hasUDP) {
-        const size_t udpOffset = packet.hasIPv4
-                                     ? EthernetHeader::SIZE + packet.ipv4.headerLength()
-                                     : EthernetHeader::SIZE + IPv6Header::SIZE;
+        const size_t udpOffset = packet.transportOffset();
         auto* udp = new QTreeWidgetItem(tree);
         udp->setText(0, QCoreApplication::translate("MainWindow", "UDP"));
         addDetailItem(udp, QCoreApplication::translate("MainWindow", "Source port"), QString::number(packet.udp.sourcePort), udpOffset, 2);
@@ -547,90 +239,12 @@ void populateDetailTree(QTreeWidget* tree, const PcapCapture::CapturedPacket& ca
     if (packet.hasARP) {
         auto* arp = new QTreeWidgetItem(tree);
         arp->setText(0, QCoreApplication::translate("MainWindow", "ARP"));
-        addDetailItem(arp, QCoreApplication::translate("MainWindow", "Operation"), QString::number(packet.arp.opcode), 20, 2);
-        addDetailItem(arp, QCoreApplication::translate("MainWindow", "Sender IP"), formatIPv4(packet.arp.senderIp), 28, 4);
-        addDetailItem(arp, QCoreApplication::translate("MainWindow", "Target IP"), formatIPv4(packet.arp.targetIp), 38, 4);
+        addDetailItem(arp, QCoreApplication::translate("MainWindow", "Operation"), QString::number(packet.arp.opcode), networkOffset + 6, 2);
+        addDetailItem(arp, QCoreApplication::translate("MainWindow", "Sender IP"), formatIPv4(packet.arp.senderIp), networkOffset + 14, 4);
+        addDetailItem(arp, QCoreApplication::translate("MainWindow", "Target IP"), formatIPv4(packet.arp.targetIp), networkOffset + 24, 4);
     }
 
     tree->expandAll();
-}
-
-QString csvEscape(const QString& value) {
-    QString escaped = value;
-    escaped.replace("\"", "\"\"");
-    if (escaped.contains(',') || escaped.contains('"') || escaped.contains('\n')) {
-        return "\"" + escaped + "\"";
-    }
-    return escaped;
-}
-
-std::vector<uint8_t> tcpPayload(const Packet& packet) {
-    if (!packet.hasTCP) return {};
-    size_t offset = 0;
-    if (packet.hasIPv4) {
-        offset = EthernetHeader::SIZE + packet.ipv4.headerLength();
-    } else if (packet.hasIPv6) {
-        offset = EthernetHeader::SIZE + IPv6Header::SIZE;
-    } else {
-        return {};
-    }
-    offset += packet.tcp.dataOffset * 4;
-    if (offset >= packet.rawData.size()) return {};
-    return std::vector<uint8_t>(packet.rawData.begin() + offset, packet.rawData.end());
-}
-
-QString followStreamText(const std::vector<PcapCapture::CapturedPacket>& records,
-                         const PcapCapture::CapturedPacket& selected) {
-    if (!selected.packet.hasTCP) {
-        return QCoreApplication::translate("MainWindow", "Selected packet does not contain TCP.");
-    }
-
-    const QString selectedSource = sourceAddress(selected.packet);
-    const QString selectedDestination = destinationAddress(selected.packet);
-    const uint16_t selectedSourcePort = selected.packet.tcp.sourcePort;
-    const uint16_t selectedDestinationPort = selected.packet.tcp.destinationPort;
-
-    struct Segment {
-        uint32_t sequence;
-        QString direction;
-        std::vector<uint8_t> payload;
-    };
-    std::vector<Segment> segments;
-
-    for (const PcapCapture::CapturedPacket& packet : records) {
-        if (!packet.packet.hasTCP) continue;
-        const QString source = sourceAddress(packet.packet);
-        const QString destination = destinationAddress(packet.packet);
-        const uint16_t sourcePort = packet.packet.tcp.sourcePort;
-        const uint16_t destinationPort = packet.packet.tcp.destinationPort;
-        const bool forward = source == selectedSource && destination == selectedDestination &&
-                             sourcePort == selectedSourcePort &&
-                             destinationPort == selectedDestinationPort;
-        const bool reverse = source == selectedDestination && destination == selectedSource &&
-                             sourcePort == selectedDestinationPort &&
-                             destinationPort == selectedSourcePort;
-        if (!forward && !reverse) continue;
-
-        Segment segment;
-        segment.sequence = packet.packet.tcp.sequenceNumber;
-        segment.direction = forward ? "A → B" : "B → A";
-        segment.payload = tcpPayload(packet.packet);
-        if (!segment.payload.empty()) segments.push_back(std::move(segment));
-    }
-
-    std::sort(segments.begin(), segments.end(), [](const Segment& left, const Segment& right) {
-        if (left.direction != right.direction) return left.direction < right.direction;
-        return left.sequence < right.sequence;
-    });
-
-    QStringList lines;
-    for (const Segment& segment : segments) {
-        lines << segment.direction
-              << QString::fromLatin1(
-                     reinterpret_cast<const char*>(segment.payload.data()),
-                     static_cast<int>(segment.payload.size()));
-    }
-    return lines.join('\n');
 }
 
 } // namespace
@@ -638,7 +252,7 @@ QString followStreamText(const std::vector<PcapCapture::CapturedPacket>& records
 class PacketTableModel final : public QAbstractTableModel {
 public:
     PacketTableModel(std::vector<PcapCapture::CapturedPacket>* records,
-                     QSet<int>* bookmarks,
+                     QSet<qint64>* bookmarks,
                      QObject* parent = nullptr)
         : QAbstractTableModel(parent), records(records), bookmarks(bookmarks) {}
 
@@ -661,10 +275,10 @@ public:
             return index.row();
         }
         if (role == Qt::ToolTipRole) {
-            return QString::fromStdString(packet.packet.summary());
+            return packetInfo(packet.packet) + '\n' + QString::fromStdString(packet.packet.summary());
         }
         if (role == Qt::DecorationRole && index.column() == 0 &&
-            bookmarks->contains(index.row())) {
+            bookmarks->contains(packetNumber(index.row()))) {
             return QApplication::style()->standardIcon(QStyle::SP_DialogYesButton);
         }
         if (role == Qt::BackgroundRole) {
@@ -693,13 +307,13 @@ public:
         }
 
         switch (index.column()) {
-        case 0: return index.row() + 1;
+        case 0: return packetNumber(index.row());
         case 1: return formatTime(packet);
         case 2: return sourceAddress(packet.packet);
         case 3: return destinationAddress(packet.packet);
         case 4: return protocolName(packet.packet);
         case 5: return packet.capturedLength;
-        case 6: return QString::fromStdString(packet.packet.summary());
+        case 6: return packetInfo(packet.packet);
         default: return {};
         }
     }
@@ -732,11 +346,42 @@ public:
                          {Qt::BackgroundRole, Qt::ForegroundRole});
     }
 
-    void appendPacket(const PcapCapture::CapturedPacket& packet) {
-        const int row = static_cast<int>(records->size());
-        beginInsertRows({}, row, row);
-        records->push_back(packet);
+    void appendPackets(std::vector<PcapCapture::CapturedPacket>&& packets) {
+        if (packets.empty()) {
+            return;
+        }
+        const int first = static_cast<int>(records->size());
+        for (const PcapCapture::CapturedPacket& packet : packets) {
+            bytes += memorySize(packet);
+        }
+        beginInsertRows({}, first, first + static_cast<int>(packets.size()) - 1);
+        records->insert(records->end(), std::make_move_iterator(packets.begin()),
+                        std::make_move_iterator(packets.end()));
         endInsertRows();
+    }
+
+    void discardOldest(size_t count) {
+        if (count == 0) {
+            return;
+        }
+        const auto end = records->begin() + static_cast<std::ptrdiff_t>(count);
+        beginRemoveRows({}, 0, static_cast<int>(count) - 1);
+        for (auto packet = records->begin(); packet != end; ++packet) {
+            bytes -= memorySize(*packet);
+        }
+        records->erase(records->begin(), end);
+        discarded += static_cast<qint64>(count);
+        bookmarks->removeIf([this](qint64 number) { return number <= discarded; });
+        endRemoveRows();
+    }
+
+    // Numbers stay the same when older packets are discarded.
+    qint64 packetNumber(int row) const {
+        return discarded + row + 1;
+    }
+
+    int64_t memoryUsage() const {
+        return bytes;
     }
 
     void clear() {
@@ -746,6 +391,8 @@ public:
         beginResetModel();
         records->clear();
         bookmarks->clear();
+        discarded = 0;
+        bytes = 0;
         endResetModel();
     }
 
@@ -756,7 +403,9 @@ public:
 
 private:
     std::vector<PcapCapture::CapturedPacket>* records;
-    QSet<int>* bookmarks;
+    QSet<qint64>* bookmarks;
+    qint64 discarded = 0; // Packets removed from the start of the list
+    int64_t bytes = 0;
 };
 
 class PacketSortProxyModel final : public QSortFilterProxyModel {
@@ -767,7 +416,9 @@ public:
 
     void setFilterText(const QString& text) {
         filterText = text.trimmed();
-        invalidateFilter();
+        // invalidateFilter() removes rejected rows range by range, which takes many
+        // seconds on large files. Rebuilding the whole mapping does not.
+        invalidate();
     }
 
 protected:
@@ -778,16 +429,23 @@ protected:
         if (sourceRow < 0 || sourceRow >= static_cast<int>(records->size())) {
             return false;
         }
-        return displayFilterMatches((*records)[sourceRow], filterText);
+        return displayFilterMatches((*records)[sourceRow].packet, filterText);
     }
 
     bool lessThan(const QModelIndex& left, const QModelIndex& right) const override {
-        if (left.column() == 0 || left.column() == 5) {
-            return left.data(Qt::DisplayRole).toLongLong() <
-                   right.data(Qt::DisplayRole).toLongLong();
+        const PcapCapture::CapturedPacket& leftPacket = (*records)[left.row()];
+        const PcapCapture::CapturedPacket& rightPacket = (*records)[right.row()];
+        switch (left.column()) {
+        case 0:
+            return left.row() < right.row();
+        case 1: // Compare the timestamps, which are more precise than the displayed time.
+            return std::tie(leftPacket.timestampSeconds, leftPacket.timestampMicroseconds) <
+                   std::tie(rightPacket.timestampSeconds, rightPacket.timestampMicroseconds);
+        case 5:
+            return leftPacket.capturedLength < rightPacket.capturedLength;
+        default:
+            return left.data(Qt::DisplayRole).toString() < right.data(Qt::DisplayRole).toString();
         }
-        return left.data(Qt::DisplayRole).toString() <
-               right.data(Qt::DisplayRole).toString();
     }
 
 private:
@@ -817,35 +475,44 @@ public:
         return stopRequested.load();
     }
 
+    // Empty if the capture succeeded. Only read this after the thread has finished.
+    const QString& error() const {
+        return errorMessage;
+    }
+
+    // Returns the packets captured since the previous call.
+    std::vector<PcapCapture::CapturedPacket> takePackets() {
+        std::vector<PcapCapture::CapturedPacket> packets;
+        std::lock_guard<std::mutex> lock(pendingMutex);
+        packets.swap(pendingPackets);
+        return packets;
+    }
+
 signals:
-    void output(const QString& text);
-    void packetCaptured(PcapCapture::CapturedPacket packet);
     void captureStats(int received, int dropped, int interfaceDropped);
 
 protected:
     void run() override {
         PcapCapture capture;
         capture.setPacketCallback([this](const PcapCapture::CapturedPacket& packet) {
-            emit packetCaptured(packet);
+            std::lock_guard<std::mutex> lock(pendingMutex);
+            pendingPackets.push_back(packet);
         });
 
-        {
-            std::lock_guard<std::mutex> lock(captureMutex);
-            capturePointer = &capture;
-        }
-
         if (!capture.openDevice(deviceName.toStdString(), filterExpression.toStdString())) {
-            emit output(QCoreApplication::translate("MainWindow", "ERROR: ") +
-                        QString::fromStdString(capture.lastError()));
+            errorMessage = QString::fromLocal8Bit(capture.lastError().c_str());
         } else {
+            // Publish the capture only once its handle is open, so requestStop()
+            // never touches a handle that openDevice() is still changing.
+            {
+                std::lock_guard<std::mutex> lock(captureMutex);
+                capturePointer = &capture;
+            }
             if (stopRequested.load()) {
                 capture.stopCapture();
             }
             if (!capture.capture(packetCount)) {
-                emit output(QCoreApplication::translate("MainWindow", "ERROR: ") +
-                            QString::fromStdString(capture.lastError()));
-            } else if (capture.isStopRequested()) {
-                emit output(QCoreApplication::translate("MainWindow", "Capture stopped."));
+                errorMessage = QString::fromLocal8Bit(capture.lastError().c_str());
             }
 
             const PcapCapture::CaptureStats stats = capture.captureStats();
@@ -862,19 +529,21 @@ private:
     QString deviceName;
     int packetCount;
     QString filterExpression;
+    QString errorMessage; // Npcap reports errors in the system code page, not UTF-8.
     std::atomic_bool stopRequested{false};
     std::mutex captureMutex;
     PcapCapture* capturePointer = nullptr;
+    std::mutex pendingMutex;
+    std::vector<PcapCapture::CapturedPacket> pendingPackets;
 };
 
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent), ui(new Ui::MainWindow) {
-    qRegisterMetaType<PcapCapture::CapturedPacket>("PcapCaptureCapturedPacket");
-
     QSettings settings(QStringLiteral("NetworkPacket"), QStringLiteral("PacketCaptureAnalyzer"));
     const bool useTraditionalChinese =
         settings.value(QStringLiteral("ui/language"), QStringLiteral("en")).toString() ==
         QStringLiteral("zh_TW");
+    retentionLimits.packets = static_cast<size_t>(retainedPacketsSetting(settings));
     applyTheme(settings.value(QStringLiteral("ui/theme"), QStringLiteral("dark")).toString());
 
     ui->setupUi(this);
@@ -898,12 +567,13 @@ MainWindow::MainWindow(QWidget* parent)
     ui->packetTableView->setSelectionBehavior(QAbstractItemView::SelectRows);
     ui->packetTableView->setSelectionMode(QAbstractItemView::SingleSelection);
     ui->packetTableView->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    ui->packetTableView->sortByColumn(0, Qt::AscendingOrder); // The default is descending.
     ui->packetTableView->setSortingEnabled(true);
     ui->packetTableView->setAlternatingRowColors(true);
     ui->packetTableView->setWordWrap(false);
     ui->packetTableView->verticalHeader()->setVisible(false);
     ui->packetTableView->horizontalHeader()->setStretchLastSection(true);
-    ui->packetTableView->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    ui->packetTableView->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Fixed);
     ui->packetTableView->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     ui->packetTableView->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
     ui->packetTableView->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
@@ -926,6 +596,7 @@ MainWindow::MainWindow(QWidget* parent)
     connect(ui->startCaptureButton, &QPushButton::clicked, this, &MainWindow::toggleCapture);
     connect(ui->settingsButton, &QPushButton::clicked, this, &MainWindow::openSettings);
     connect(ui->saveLogButton, &QPushButton::clicked, this, &MainWindow::saveLog);
+    connect(ui->openPcapButton, &QPushButton::clicked, this, &MainWindow::openPcap);
     connect(ui->savePcapButton, &QPushButton::clicked, this, &MainWindow::savePcap);
     connect(ui->saveCsvButton, &QPushButton::clicked, this, &MainWindow::saveCsv);
     connect(ui->followStreamButton, &QPushButton::clicked, this, &MainWindow::followStream);
@@ -946,24 +617,24 @@ MainWindow::MainWindow(QWidget* parent)
                     highlightHexRange();
                 }
             });
-    connect(ui->clearOutputButton, &QPushButton::clicked, this, [this]() {
-        packetTableModel->clear();
-        ui->detailTreeWidget->clear();
-        ui->hexTextEdit->clear();
-        ui->streamTextEdit->clear();
-        ui->captureProgressBar->setValue(0);
-        capturedPacketsReceived = 0;
-        capturedPacketsDropped = 0;
-        updateStats();
-    });
+    connect(ui->clearOutputButton, &QPushButton::clicked, this, &MainWindow::clearPackets);
 
     elapsedTimer = new QTimer(this);
     connect(elapsedTimer, &QTimer::timeout, this, &MainWindow::updateElapsed);
+    flushTimer = new QTimer(this);
+    connect(flushTimer, &QTimer::timeout, this, &MainWindow::flushPackets);
 
     refreshDevices();
 }
 
 MainWindow::~MainWindow() {
+    if (activeWorker) {
+        // Destroying a running QThread aborts the process.
+        activeWorker->disconnect(this);
+        activeWorker->requestStop();
+        activeWorker->wait();
+        activeWorker = nullptr;
+    }
     if (translatorInstalled) {
         QApplication::removeTranslator(&translator);
     }
@@ -987,9 +658,18 @@ void MainWindow::openSettings() {
     theme.setCurrentIndex(
         std::max(0, theme.findData(settings.value(QStringLiteral("ui/theme"), QStringLiteral("dark")))));
 
+    QSpinBox retainedPackets;
+    retainedPackets.setRange(MIN_RETAINED_PACKETS, MAX_RETAINED_PACKETS);
+    retainedPackets.setSingleStep(10000);
+    retainedPackets.setGroupSeparatorShown(true);
+    retainedPackets.setValue(retainedPacketsSetting(settings));
+    retainedPackets.setToolTip(
+        tr("The oldest packets are discarded when a capture exceeds this number or 512 MB."));
+
     auto* formLayout = new QFormLayout(&dialog);
     formLayout->addRow(tr("Language:"), &language);
     formLayout->addRow(tr("Theme:"), &theme);
+    formLayout->addRow(tr("Packets to keep:"), &retainedPackets);
 
     auto* buttons = new QDialogButtonBox(
         QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
@@ -1022,6 +702,8 @@ void MainWindow::openSettings() {
 
     settings.setValue(QStringLiteral("ui/language"), selectedLanguage);
     settings.setValue(QStringLiteral("ui/theme"), selectedTheme);
+    settings.setValue(QStringLiteral("capture/retainedPackets"), retainedPackets.value());
+    retentionLimits.packets = static_cast<size_t>(retainedPackets.value());
     settings.sync();
     if (settings.status() != QSettings::NoError) {
         QMessageBox::warning(this, tr("Settings"), tr("Settings could not be saved."));
@@ -1083,7 +765,17 @@ void MainWindow::changeEvent(QEvent* event) {
 void MainWindow::refreshDevices() {
     ui->deviceComboBox->clear();
 
-    const std::vector<PcapCapture::Device> devices = PcapCapture::listDevices();
+    std::string error;
+    if (!PcapCapture::ensureLoaded(error)) {
+        ui->startCaptureButton->setEnabled(false);
+        ui->statusLabel->setText(
+            tr("Npcap is not available. Install it from https://npcap.com and click Refresh Devices."));
+        ui->statusLabel->setToolTip(QString::fromStdString(error));
+        return;
+    }
+    ui->statusLabel->setToolTip({});
+
+    const std::vector<PcapCapture::Device> devices = PcapCapture::listDevices(error);
     for (const PcapCapture::Device& device : devices) {
         const QString description = QString::fromStdString(device.description);
         const QString name = QString::fromStdString(device.name);
@@ -1091,7 +783,9 @@ void MainWindow::refreshDevices() {
     }
 
     ui->startCaptureButton->setEnabled(!devices.empty());
-    if (devices.empty()) {
+    if (!error.empty()) {
+        ui->statusLabel->setText(tr("ERROR: ") + QString::fromLocal8Bit(error.c_str()));
+    } else if (devices.empty()) {
         ui->statusLabel->setText(tr("No network devices found."));
     } else {
         ui->statusLabel->setText(tr("Select a device and start capture."));
@@ -1121,29 +815,9 @@ void MainWindow::toggleCapture() {
     auto* worker = new CaptureWorker(deviceName, packetCount, filter, this);
     activeWorker = worker;
 
-    connect(worker, &CaptureWorker::output, this, &MainWindow::appendCaptureOutput);
-    connect(worker, &CaptureWorker::packetCaptured, this, &MainWindow::addPacket);
     connect(worker, &CaptureWorker::captureStats,
             this, &MainWindow::captureStats);
-    connect(worker, &QThread::finished, this, [this, worker]() {
-        const bool stopRequested = worker->isStopRequested();
-        activeWorker = nullptr;
-        ui->startCaptureButton->setText(tr("Start Capture"));
-        ui->startCaptureButton->setEnabled(ui->deviceComboBox->count() > 0);
-        ui->refreshDevicesButton->setEnabled(true);
-        ui->deviceComboBox->setEnabled(true);
-        ui->captureCountSpinBox->setEnabled(true);
-        ui->protocolFilterComboBox->setEnabled(true);
-        ui->bpfFilterLineEdit->setEnabled(true);
-        ui->settingsButton->setEnabled(true);
-        ui->packetTableView->setSortingEnabled(true);
-        ui->packetTableView->sortByColumn(0, Qt::AscendingOrder);
-        ui->statusLabel->setText(stopRequested ? tr("Capture stopped.")
-                                               : tr("Capture finished."));
-        elapsedTimer->stop();
-        updateElapsed();
-        worker->deleteLater();
-    });
+    connect(worker, &QThread::finished, this, &MainWindow::captureFinished);
 
     ui->startCaptureButton->setText(tr("Stop Capture"));
     ui->startCaptureButton->setEnabled(true);
@@ -1153,27 +827,118 @@ void MainWindow::toggleCapture() {
     ui->protocolFilterComboBox->setEnabled(false);
     ui->bpfFilterLineEdit->setEnabled(false);
     ui->settingsButton->setEnabled(false);
+    ui->openPcapButton->setEnabled(false);
     ui->packetTableView->setSortingEnabled(false);
-    ui->captureProgressBar->setMaximum(packetCount);
+    ui->captureProgressBar->setMaximum(packetCount); // 0 shows a busy indicator.
     ui->captureProgressBar->setValue(0);
     packetsCapturedThisRun = 0;
     ui->statusLabel->setText(tr("Capturing packets..."));
-    captureElapsed.restart();
+    captureElapsed.start();
+    statistics.startRate(0);
     elapsedTimer->start(250);
+    flushTimer->start(FLUSH_INTERVAL_MS);
     worker->start();
 }
 
-void MainWindow::addPacket(const PcapCapture::CapturedPacket& packet) {
-    packetTableModel->appendPacket(packet);
-    ++packetsCapturedThisRun;
+void MainWindow::captureFinished() {
+    flushTimer->stop();
+    elapsedTimer->stop();
+    flushPackets(); // Packets that arrived after the last timer tick.
 
-    ui->captureProgressBar->setValue(packetsCapturedThisRun);
-    ui->statusLabel->setText(tr("Captured packet %1 of %2.")
-                                 .arg(packetsCapturedThisRun)
-                                 .arg(ui->captureProgressBar->maximum()));
+    CaptureWorker* worker = activeWorker;
+    finishedElapsedMs = captureElapsed.elapsed();
+    activeWorker = nullptr;
+    if (ui->captureProgressBar->maximum() == 0) { // Stop the busy indicator.
+        ui->captureProgressBar->setMaximum(1);
+        ui->captureProgressBar->setValue(1);
+    }
+
+    ui->startCaptureButton->setText(tr("Start Capture"));
+    ui->startCaptureButton->setEnabled(ui->deviceComboBox->count() > 0);
+    ui->refreshDevicesButton->setEnabled(true);
+    ui->deviceComboBox->setEnabled(true);
+    ui->captureCountSpinBox->setEnabled(true);
+    ui->protocolFilterComboBox->setEnabled(true);
+    ui->bpfFilterLineEdit->setEnabled(true);
+    ui->settingsButton->setEnabled(true);
+    ui->openPcapButton->setEnabled(true);
+    ui->packetTableView->setSortingEnabled(true);
+    ui->packetTableView->sortByColumn(0, Qt::AscendingOrder);
+    if (!worker->error().isEmpty()) {
+        ui->statusLabel->setText(tr("ERROR: ") + worker->error());
+    } else {
+        ui->statusLabel->setText(worker->isStopRequested() ? tr("Capture stopped.")
+                                                           : tr("Capture finished."));
+    }
+    updateElapsed();
+    worker->deleteLater();
+}
+
+void MainWindow::flushPackets() {
+    if (!activeWorker) {
+        return;
+    }
+    std::vector<PcapCapture::CapturedPacket> packets = activeWorker->takePackets();
+    if (packets.empty()) {
+        return;
+    }
+
+    for (const PcapCapture::CapturedPacket& packet : packets) {
+        statistics.add(packet.packet, packet.capturedLength);
+    }
+    packetsCapturedThisRun += static_cast<qint64>(packets.size());
+    hasUnsavedCapture = true;
+    packetTableModel->appendPackets(std::move(packets));
+    discardOldPackets();
+
+    const int requested = ui->captureProgressBar->maximum();
+    if (requested > 0) {
+        ui->captureProgressBar->setValue(static_cast<int>(packetsCapturedThisRun));
+    }
+    if (!activeWorker->isStopRequested()) {
+        ui->statusLabel->setText(
+            requested > 0
+                ? tr("Captured packet %1 of %2.").arg(packetsCapturedThisRun).arg(requested)
+                : tr("Captured %1 packets.").arg(packetsCapturedThisRun));
+    }
     if (ui->autoScrollCheckBox->isChecked()) {
         ui->packetTableView->scrollToBottom();
     }
+    updateStats();
+}
+
+void MainWindow::discardOldPackets() {
+    const size_t count =
+        packetsToDiscard(packetRecords, packetTableModel->memoryUsage(), retentionLimits);
+    if (count == 0) {
+        return;
+    }
+
+    // If the selected packet goes away, keep showing its details instead of letting
+    // the view select another packet.
+    QTableView* view = ui->packetTableView;
+    const QModelIndex current = packetProxyModel->mapToSource(view->currentIndex());
+    if (current.isValid() && current.row() < static_cast<int>(count)) {
+        view->setCurrentIndex({});
+    }
+
+    const QPersistentModelIndex top = view->indexAt(QPoint(0, 0));
+    packetTableModel->discardOldest(count);
+    if (!ui->autoScrollCheckBox->isChecked() && top.isValid()) {
+        view->scrollTo(top, QAbstractItemView::PositionAtTop);
+    }
+}
+
+void MainWindow::clearPackets() {
+    flushPackets(); // Otherwise packets captured before the click would reappear.
+    packetTableModel->clear();
+    statistics.clear(elapsedMilliseconds());
+    hasUnsavedCapture = false;
+    ui->detailTreeWidget->clear();
+    ui->hexTextEdit->clear();
+    ui->streamTextEdit->clear();
+    ui->captureProgressBar->setValue(0);
+    capturedPacketsDropped = 0;
     updateStats();
 }
 
@@ -1232,41 +997,85 @@ void MainWindow::highlightHexRange() {
     ui->hexTextEdit->setExtraSelections(selections);
 }
 
+void MainWindow::openPcap() {
+    if (hasUnsavedCapture &&
+        QMessageBox::question(this, tr("Open PCAP"),
+                              tr("The captured packets have not been saved as PCAP and will be "
+                                 "discarded. Continue?")) != QMessageBox::Yes) {
+        return;
+    }
+    const QString fileName = QFileDialog::getOpenFileName(
+        this, tr("Open PCAP"), {}, tr("Capture files (*.pcap *.pcapng *.cap);;All files (*)"));
+    if (fileName.isEmpty()) {
+        return;
+    }
+
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    QFile file(fileName);
+    ImportResult result;
+    if (file.open(QIODevice::ReadOnly)) {
+        result = readCapture(file);
+    } else {
+        result.error = file.errorString();
+    }
+    if (result.error.isEmpty()) {
+        clearPackets();
+        for (const PcapCapture::CapturedPacket& packet : result.packets) {
+            statistics.add(packet.packet, packet.capturedLength);
+        }
+        const size_t count = result.packets.size();
+        packetTableModel->appendPackets(std::move(result.packets));
+
+        // Capture times and rates do not apply to a file.
+        finishedElapsedMs = 0;
+        statistics.startRate(0);
+        updateElapsed();
+        ui->statusLabel->setText(
+            tr("Opened %1 packets from %2.").arg(count).arg(QFileInfo(fileName).fileName()));
+    } else {
+        ui->statusLabel->setText(tr("Unable to open PCAP."));
+    }
+    QApplication::restoreOverrideCursor();
+
+    if (!result.error.isEmpty()) {
+        QMessageBox::warning(this, tr("Open PCAP"), tr("Unable to open PCAP.") + '\n' + result.error);
+    } else if (!result.warning.isEmpty()) {
+        QMessageBox::warning(this, tr("Open PCAP"), result.warning);
+    }
+}
+
+bool MainWindow::saveFile(const QString& title, const QString& defaultName, const QString& filter,
+                          QIODevice::OpenMode textMode, const PacketWriter& writer,
+                          const QString& savedMessage, const QString& failedMessage) {
+    const QString fileName = QFileDialog::getSaveFileName(this, title, defaultName, filter);
+    if (fileName.isEmpty()) {
+        return false;
+    }
+
+    // QSaveFile replaces the target only after everything was written, so a failed
+    // save never leaves a truncated file or destroys an existing one.
+    QSaveFile file(fileName);
+    if (file.open(QIODevice::WriteOnly | textMode) && writer(file) && file.commit()) {
+        ui->statusLabel->setText(savedMessage);
+        return true;
+    }
+    const QString message = failedMessage + '\n' + file.errorString();
+    ui->statusLabel->setText(failedMessage);
+    QMessageBox::warning(this, title, message);
+    return false;
+}
+
 void MainWindow::saveLog() {
     if (packetRecords.empty()) {
         ui->statusLabel->setText(tr("No packets to save."));
         return;
     }
-
-    const QString fileName = QFileDialog::getSaveFileName(
-        this,
-        tr("Save Capture Log"),
-        QStringLiteral("capture_log.txt"),
-        tr("Text files (*.txt);;All files (*)"));
-    if (fileName.isEmpty()) {
-        return;
-    }
-
-    QFile file(fileName);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        ui->statusLabel->setText(tr("Unable to save capture log."));
-        return;
-    }
-
-    QTextStream stream(&file);
-    stream << tr("No.\tTime\tSource\tDestination\tProtocol\tLength\tInfo\n");
-    for (size_t i = 0; i < packetRecords.size(); ++i) {
-        const PcapCapture::CapturedPacket& packet = packetRecords[i];
-        stream << static_cast<qulonglong>(i + 1) << '\t'
-               << formatTime(packet) << '\t'
-               << sourceAddress(packet.packet) << '\t'
-               << destinationAddress(packet.packet) << '\t'
-               << protocolName(packet.packet) << '\t'
-               << packet.capturedLength << '\t'
-               << QString::fromStdString(packet.packet.summary()) << '\n';
-    }
-    file.close();
-    ui->statusLabel->setText(tr("Capture log saved."));
+    saveFile(tr("Save Capture Log"), QStringLiteral("capture_log.txt"),
+             tr("Text files (*.txt);;All files (*)"), QIODevice::Text,
+             [this](QIODevice& file) {
+                 return writeLog(file, packetRecords, packetTableModel->packetNumber(0));
+             },
+             tr("Capture log saved."), tr("Unable to save capture log."));
 }
 
 void MainWindow::savePcap() {
@@ -1274,34 +1083,19 @@ void MainWindow::savePcap() {
         ui->statusLabel->setText(tr("No packets to save."));
         return;
     }
-
-    const QString fileName = QFileDialog::getSaveFileName(
-        this, tr("Save PCAP"), "capture.pcap", tr("PCAP files (*.pcap);;All files (*)"));
-    if (fileName.isEmpty()) return;
-
-    QFile file(fileName);
-    if (!file.open(QIODevice::WriteOnly)) {
-        ui->statusLabel->setText(tr("Unable to save PCAP."));
+    if (!haveSameLinkType(packetRecords)) {
+        QMessageBox::warning(
+            this, tr("Save PCAP"),
+            tr("The packets come from interfaces with different link types and cannot be "
+               "saved in one PCAP file. Clear the list and capture from one interface."));
         return;
     }
-
-    QDataStream stream(&file);
-    stream.setByteOrder(QDataStream::LittleEndian);
-    stream << quint32(0xa1b2c3d4)
-           << quint16(2) << quint16(4)
-           << qint32(0) << quint32(0)
-           << quint32(65535) << quint32(1);
-
-    for (const PcapCapture::CapturedPacket& packet : packetRecords) {
-        stream << quint32(packet.timestampSeconds)
-               << quint32(packet.timestampMicroseconds)
-               << quint32(packet.capturedLength)
-               << quint32(packet.originalLength);
-        stream.writeRawData(reinterpret_cast<const char*>(packet.packet.rawData.data()),
-                            static_cast<int>(packet.packet.rawData.size()));
+    if (saveFile(tr("Save PCAP"), QStringLiteral("capture.pcap"),
+                 tr("PCAP files (*.pcap);;All files (*)"), {},
+                 [this](QIODevice& file) { return writePcap(file, packetRecords); },
+                 tr("PCAP saved."), tr("Unable to save PCAP."))) {
+        hasUnsavedCapture = false;
     }
-    file.close();
-    ui->statusLabel->setText(tr("PCAP saved."));
 }
 
 void MainWindow::saveCsv() {
@@ -1309,31 +1103,12 @@ void MainWindow::saveCsv() {
         ui->statusLabel->setText(tr("No packets to save."));
         return;
     }
-
-    const QString fileName = QFileDialog::getSaveFileName(
-        this, tr("Save CSV"), "capture.csv", tr("CSV files (*.csv);;All files (*)"));
-    if (fileName.isEmpty()) return;
-
-    QFile file(fileName);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        ui->statusLabel->setText(tr("Unable to save CSV."));
-        return;
-    }
-
-    QTextStream stream(&file);
-    stream << tr("No.,Time,Source,Destination,Protocol,Length,Info\n");
-    for (size_t i = 0; i < packetRecords.size(); ++i) {
-        const PcapCapture::CapturedPacket& packet = packetRecords[i];
-        stream << i + 1 << ','
-               << csvEscape(formatTime(packet)) << ','
-               << csvEscape(sourceAddress(packet.packet)) << ','
-               << csvEscape(destinationAddress(packet.packet)) << ','
-               << csvEscape(protocolName(packet.packet)) << ','
-               << packet.capturedLength << ','
-               << csvEscape(QString::fromStdString(packet.packet.summary())) << '\n';
-    }
-    file.close();
-    ui->statusLabel->setText(tr("CSV saved."));
+    saveFile(tr("Save CSV"), QStringLiteral("capture.csv"), tr("CSV files (*.csv);;All files (*)"),
+             QIODevice::Text,
+             [this](QIODevice& file) {
+                 return writeCsv(file, packetRecords, packetTableModel->packetNumber(0));
+             },
+             tr("CSV saved."), tr("Unable to save CSV."));
 }
 
 void MainWindow::applyDisplayFilter() {
@@ -1380,40 +1155,53 @@ void MainWindow::findNext() {
     ui->statusLabel->setText(tr("Search text not found."));
 }
 
-void MainWindow::updateElapsed() {
-    const qint64 elapsedSeconds = captureElapsed.elapsed() / 1000;
-    ui->elapsedLabel->setText(tr("Elapsed: %1s").arg(elapsedSeconds));
+qint64 MainWindow::elapsedMilliseconds() const {
+    return activeWorker ? captureElapsed.elapsed() : finishedElapsedMs;
 }
 
-void MainWindow::captureStats(int received, int dropped, int interfaceDropped) {
-    capturedPacketsReceived = received;
+void MainWindow::updateElapsed() {
+    ui->elapsedLabel->setText(tr("Elapsed: %1s").arg(elapsedMilliseconds() / 1000));
+    updateStats();
+}
+
+void MainWindow::captureStats(int, int dropped, int interfaceDropped) {
     capturedPacketsDropped = dropped + interfaceDropped;
     updateStats();
 }
 
+void MainWindow::updateNumberColumnWidth() {
+    // Resizing to the contents only considers some rows, which cuts off the numbers
+    // further down a long list.
+    QTableView* view = ui->packetTableView;
+    const int digits = static_cast<int>(
+        QString::number(packetTableModel->packetNumber(packetTableModel->rowCount())).size());
+    const int margin = 2 * (view->style()->pixelMetric(QStyle::PM_FocusFrameHMargin, nullptr, view) + 4);
+    const int bookmark = view->style()->pixelMetric(QStyle::PM_SmallIconSize, nullptr, view) + 4;
+    const int number = view->fontMetrics().horizontalAdvance(QString(digits, QChar('0')));
+    view->setColumnWidth(0, std::max(view->horizontalHeader()->sectionSizeHint(0),
+                                     number + bookmark + margin));
+}
+
 void MainWindow::updateStats() {
-    std::map<QString, int> protocolCounts;
-    qint64 bytes = 0;
-    for (const PcapCapture::CapturedPacket& packet : packetRecords) {
-        ++protocolCounts[protocolName(packet.packet)];
-        bytes += packet.capturedLength;
-    }
-
-    const qint64 elapsedMilliseconds = std::max<qint64>(1, captureElapsed.elapsed());
-    const qint64 packetsPerSecond = packetRecords.size() * 1000 / elapsedMilliseconds;
-    const qint64 bytesPerSecond = bytes * 1000 / elapsedMilliseconds;
-
     QStringList protocolLines;
-    for (const auto& entry : protocolCounts) {
-        protocolLines << QStringLiteral("%1:%2").arg(entry.first).arg(entry.second);
+    for (const auto& [protocol, count] : statistics.protocolCounts()) {
+        protocolLines << QStringLiteral("%1:%2").arg(protocol).arg(count);
     }
 
+    updateNumberColumnWidth();
+
+    QString packets = QString::number(statistics.packets());
+    if (static_cast<qint64>(packetRecords.size()) < statistics.packets()) {
+        packets = tr("%1 (last %2 kept)").arg(packets).arg(packetRecords.size());
+    }
+
+    const qint64 elapsed = elapsedMilliseconds();
     ui->captureStatsLabel->setText(
         tr("Packets: %1 | Dropped: %2 | pps: %3 | B/s: %4 | %5")
-            .arg(packetRecords.size())
+            .arg(packets)
             .arg(capturedPacketsDropped)
-            .arg(packetsPerSecond)
-            .arg(bytesPerSecond)
+            .arg(statistics.packetsPerSecond(elapsed))
+            .arg(statistics.bytesPerSecond(elapsed))
             .arg(protocolLines.join(" ")));
 }
 
@@ -1430,7 +1218,7 @@ void MainWindow::followStream() {
         return;
     }
 
-    ui->streamTextEdit->setPlainText(followStreamText(packetRecords, packetRecords[packetIndex]));
+    ui->streamTextEdit->setPlainText(followStreamText(packetRecords, packetRecords[packetIndex].packet));
     ui->packetDetailTabWidget->setCurrentIndex(1);
 }
 
@@ -1439,10 +1227,9 @@ void MainWindow::toggleBookmark() {
     if (!current.isValid()) return;
     const QModelIndex sourceIndex = packetProxyModel->mapToSource(current);
     const int packetIndex = sourceIndex.data(Qt::UserRole).toInt();
-    if (bookmarkedPackets.contains(packetIndex)) {
-        bookmarkedPackets.remove(packetIndex);
-    } else {
-        bookmarkedPackets.insert(packetIndex);
+    const qint64 number = packetTableModel->packetNumber(packetIndex);
+    if (!bookmarkedPackets.remove(number)) {
+        bookmarkedPackets.insert(number);
     }
     packetTableModel->bookmarkChanged(packetIndex);
 }
@@ -1507,10 +1294,6 @@ void MainWindow::filterBySelectedProtocol() {
     const int packetIndex = source.data(Qt::UserRole).toInt();
     ui->displayFilterLineEdit->setText(protocolName(packetRecords[packetIndex].packet).toLower());
     applyDisplayFilter();
-}
-
-void MainWindow::appendCaptureOutput(const QString& text) {
-    ui->statusLabel->setText(text);
 }
 
 #include "mainwindow.moc"

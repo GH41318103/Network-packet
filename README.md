@@ -10,14 +10,14 @@ Packet Capture Analyzer 是一款以 C++、Qt 6 和 CMake 開發的 Windows 桌�
 - 使用 Npcap 擷取網路封包，支援介面選擇、協定篩選與自訂 BPF。
 - 檢視 Ethernet、IPv4、IPv6、TCP、UDP、ARP 與基本 DNS/mDNS 資訊。
 - 以搜尋和顯示篩選器整理封包，並查看 Detail、Hex 與基本 TCP Stream。
-- 匯出 PCAP、CSV 與文字記錄。
+- 開啟 PCAP 與 PCAPNG 檔，並匯出 PCAP、CSV 與文字記錄。
 - 從左下角 **Settings** 切換 English／繁體中文及深色／淺色主題。
 
 ## 下載
 
 前往 [GitHub Releases](https://github.com/GH41318103/Network-packet/releases) 下載 Windows x64 發行包。解壓縮 ZIP 後，執行 `PacketCaptureQt.exe`；程式檔案、Qt DLL 與 plugins 必須維持在同一資料夾。
 
-並且要去把Npcap file下載  wpcap.dll 和 Packet.dll 放在下載好的 Releases 同個file
+接著安裝 [Npcap](https://npcap.com/#download)，使用預設選項即可。程式會自動載入，不需要手動複製 `wpcap.dll` 或 `Packet.dll`。
 
 ## 系統需求
 

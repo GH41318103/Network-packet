@@ -1,14 +1,18 @@
 #pragma once
 
+#include "CaptureStatistics.h"
+#include "PacketRetention.h"
 #include "PcapCapture.h"
 
 #include <QElapsedTimer>
+#include <QIODevice>
 #include <QMainWindow>
 #include <QModelIndex>
 #include <QPoint>
 #include <QSet>
 #include <QTranslator>
 
+#include <functional>
 #include <vector>
 
 namespace Ui {
@@ -32,13 +36,22 @@ private:
     void toggleCapture();
     void openSettings();
     void applyTheme(const QString& theme);
+    using PacketWriter = std::function<bool(QIODevice&)>;
+    bool saveFile(const QString& title, const QString& defaultName, const QString& filter,
+                  QIODevice::OpenMode textMode, const PacketWriter& writer,
+                  const QString& savedMessage, const QString& failedMessage);
+    void openPcap();
     void saveLog();
     void savePcap();
     void saveCsv();
     void applyDisplayFilter();
     void findNext();
     void updateElapsed();
-    void addPacket(const PcapCapture::CapturedPacket& packet);
+    void flushPackets();
+    void discardOldPackets();
+    void clearPackets();
+    void captureFinished();
+    qint64 elapsedMilliseconds() const;
     void showPacketDetails(const QModelIndex& current, const QModelIndex& previous);
     void highlightHexRange();
     void followStream();
@@ -49,21 +62,25 @@ private:
     void filterBySelectedDestination();
     void filterBySelectedProtocol();
     void updateStats();
+    void updateNumberColumnWidth();
     void captureStats(int received, int dropped, int interfaceDropped);
-    void appendCaptureOutput(const QString& text);
     void changeEvent(QEvent* event) override;
 
     Ui::MainWindow* ui;
     CaptureWorker* activeWorker = nullptr;
     QTimer* elapsedTimer = nullptr;
+    QTimer* flushTimer = nullptr;
     QElapsedTimer captureElapsed;
+    qint64 finishedElapsedMs = 0;
+    CaptureStatistics statistics;
     std::vector<PcapCapture::CapturedPacket> packetRecords;
     PacketTableModel* packetTableModel = nullptr;
     PacketSortProxyModel* packetProxyModel = nullptr;
-    QSet<int> bookmarkedPackets;
+    QSet<qint64> bookmarkedPackets; // Packet numbers
     QTranslator translator;
     bool translatorInstalled = false;
-    int packetsCapturedThisRun = 0;
-    int capturedPacketsReceived = 0;
+    RetentionLimits retentionLimits;
+    qint64 packetsCapturedThisRun = 0;
+    bool hasUnsavedCapture = false;
     int capturedPacketsDropped = 0;
 };

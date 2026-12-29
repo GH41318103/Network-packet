@@ -73,6 +73,14 @@ The executable is created at:
 build\PacketCaptureQt.exe
 ```
 
+Run the unit tests:
+
+```powershell
+ctest --test-dir build --output-on-failure
+```
+
+Pass `-DBUILD_TESTING=OFF` when configuring to skip them.
+
 ## Deploy Qt Runtime Files
 
 Run `windeployqt` after a Release build:
@@ -96,7 +104,7 @@ If no network devices appear:
 
 1. Install Npcap or WinPcap-compatible runtime.
 2. Run the application as Administrator.
-3. Confirm `packet.dll` and `wpcap.dll` can be found.
+3. The default Npcap options are sufficient; do not copy `Packet.dll` or `wpcap.dll` manually.
 
 The Npcap runtime is not bundled with the release ZIP. Install it from the
 [official Npcap website](https://npcap.com/#download).
@@ -104,13 +112,14 @@ The Npcap runtime is not bundled with the release ZIP. Install it from the
 ## Usage
 
 1. Select a network device.
-2. Set the packet count.
+2. Set the packet count, or 0 for no limit.
 3. Select a protocol filter, or enter a custom BPF expression.
 4. Click **Start Capture**.
 5. Click **Stop Capture** to stop the active capture.
 6. Select a packet to view Detail and Hex.
 7. Use **Follow Stream** for a selected TCP packet.
 8. Use **Save PCAP**, **Save CSV**, or **Save Log** to export data.
+9. Use **Open PCAP** to inspect an existing PCAP or PCAPNG capture. Npcap is not required for this.
 9. Use **Settings** in the lower-left corner to change the interface language and theme.
 
 ### Capture Filter
@@ -197,9 +206,16 @@ tcp, udp, dns
 
 - DNS/mDNS decoding is a focused parser for common Questions and Resource Records.
 - Display filter syntax is intentionally simpler than Wireshark display filters.
-- Follow Stream performs basic TCP payload ordering; it does not fully reassemble
-  retransmissions, out-of-order packets, or gaps.
+- Follow Stream rebuilds the conversation in order, drops retransmissions and marks gaps.
+  If the capture starts mid-connection, reordered data from before the first captured
+  segment is skipped.
+- IP fragments are not reassembled; fragments after the first are shown as IPv4 only.
 - PCAP export uses classic PCAP format with microsecond timestamps.
+- PCAP and PCAPNG files can be opened, but only PCAP can be saved. PCAPNG comments and name
+  resolution data are not shown, and compressed files are not supported.
+- By default a capture keeps the last 100,000 packets, up to 512 MB, and discards older ones.
+  The number can be changed in Settings.
+- At most 200,000 packets or 512 MB are loaded from a file.
 - Capture statistics depend on the installed Npcap/WinPcap runtime.
 
 ## Troubleshooting
@@ -228,7 +244,7 @@ Run `windeployqt` and keep the Qt DLLs/plugins next to `PacketCaptureQt.exe`.
 
 - Install Npcap runtime.
 - Run as Administrator.
-- Confirm `packet.dll` and `wpcap.dll` are available.
+- Confirm `C:\Windows\System32\Npcap` contains `Packet.dll` and `wpcap.dll`; reinstall Npcap if it does not.
 
 ### CMake Tools does not show GCC 13.1
 

@@ -1,9 +1,11 @@
 #pragma once
 
+#include "CapturedPacket.h"
 #include "PacketParser.h"
 #include <winsock2.h>
 #include <Windows.h>
 #include <pcap.h>
+#include <atomic>
 #include <functional>
 #include <iostream>
 #include <string>
@@ -12,13 +14,7 @@
 
 class PcapCapture {
 public:
-    struct CapturedPacket {
-        Packet packet;
-        long long timestampSeconds = 0;
-        long timestampMicroseconds = 0;
-        uint32_t capturedLength = 0;
-        uint32_t originalLength = 0;
-    };
+    using CapturedPacket = ::CapturedPacket;
 
     struct CaptureStats {
         uint32_t received = 0;
@@ -37,11 +33,28 @@ public:
         closeDevice();
     }
 
-    static std::vector<Device> listDevices() {
+    // Loads the Npcap runtime if needed. A failed load can be retried, for example
+    // after the user installs Npcap.
+    static bool ensureLoaded(std::string& error) {
+        if (pcapLoaded) {
+            return true;
+        }
+        if (!loadModules(error)) {
+            return false;
+        }
+        if (!loadFunctions(error)) {
+            unloadModules();
+            return false;
+        }
+        pcapLoaded = true;
+        return true;
+    }
+
+    // An empty result with an empty error means that there are no devices.
+    static std::vector<Device> listDevices(std::string& error) {
         std::vector<Device> devices;
-        std::string loadError;
-        if (!ensureLoaded(loadError)) {
-            std::cerr << loadError << std::endl;
+        error.clear();
+        if (!ensureLoaded(error)) {
             return devices;
         }
 
@@ -49,7 +62,7 @@ public:
         pcap_if_t* alldevs = nullptr;
 
         if (pcap_findalldevsPtr(&alldevs, errbuf) != 0) {
-            std::cerr << "pcap_findalldevs error: " << errbuf << std::endl;
+            error = errbuf;
             return devices;
         }
 
@@ -79,6 +92,7 @@ public:
             errorMessage = errbuf;
             return false;
         }
+        linkType = pcap_datalinkPtr(handle);
 
         if (!filterExpression.empty()) {
             bpf_program filterProgram;
@@ -192,25 +206,69 @@ private:
     using PcapCloseFn = void(__cdecl*)(pcap_t*);
     using PcapLoopFn = int(__cdecl*)(pcap_t*, int, pcap_handler, u_char*);
     using PcapBreakLoopFn = void(__cdecl*)(pcap_t*);
+    using PcapDatalinkFn = int(__cdecl*)(pcap_t*);
     using PcapStatsFn = int(__cdecl*)(pcap_t*, pcap_stat*);
 
-    static bool ensureLoaded(std::string& error) {
-        if (pcapLoaded) {
-            return true;
+    // Only trusted directories are searched, never the current directory or PATH,
+    // so that a planted wpcap.dll cannot be picked up.
+    static bool loadModules(std::string& error) {
+        const std::wstring system = systemDirectory();
+        const std::wstring application = applicationDirectory();
+        DWORD lastError = ERROR_MOD_NOT_FOUND;
+        for (const std::wstring& directory :
+             {system.empty() ? system : system + L"\\Npcap", // Default Npcap installation
+              system,                                        // WinPcap-compatible mode
+              application}) {                                // DLLs copied next to the program
+            if (directory.empty()) {
+                continue;
+            }
+            // wpcap.dll depends on packet.dll, so both must come from the same directory.
+            packetModule = loadModule(directory + L"\\Packet.dll");
+            wpcapModule = packetModule ? loadModule(directory + L"\\wpcap.dll") : nullptr;
+            if (wpcapModule) {
+                return true;
+            }
+            const DWORD code = GetLastError();
+            if (code != ERROR_MOD_NOT_FOUND) {
+                lastError = code; // More informative than "not found" elsewhere.
+            }
+            unloadModules();
         }
+        error = "Unable to load Packet.dll and wpcap.dll (Windows error " +
+                std::to_string(lastError) + ").";
+        return false;
+    }
 
-        packetModule = LoadLibraryA("packet.dll");
-        if (!packetModule) {
-            error = "Unable to load packet.dll.";
-            return false;
+    static HMODULE loadModule(const std::wstring& path) {
+        return LoadLibraryExW(path.c_str(), nullptr,
+                              LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
+    }
+
+    static void unloadModules() {
+        if (wpcapModule) {
+            FreeLibrary(wpcapModule);
+            wpcapModule = nullptr;
         }
-
-        wpcapModule = LoadLibraryA("wpcap.dll");
-        if (!wpcapModule) {
-            error = "Unable to load wpcap.dll.";
-            return false;
+        if (packetModule) {
+            FreeLibrary(packetModule);
+            packetModule = nullptr;
         }
+    }
 
+    static std::wstring systemDirectory() {
+        wchar_t buffer[MAX_PATH];
+        const UINT length = GetSystemDirectoryW(buffer, MAX_PATH);
+        return length > 0 && length < MAX_PATH ? std::wstring(buffer, length) : std::wstring();
+    }
+
+    static std::wstring applicationDirectory() {
+        std::wstring path(32768, L'\0'); // Longest path Windows supports
+        path.resize(GetModuleFileNameW(nullptr, &path[0], static_cast<DWORD>(path.size())));
+        const size_t separator = path.find_last_of(L'\\');
+        return separator == std::wstring::npos ? std::wstring() : path.substr(0, separator);
+    }
+
+    static bool loadFunctions(std::string& error) {
         if (!loadFunction(wpcapModule, "pcap_findalldevs", pcap_findalldevsPtr, error) ||
             !loadFunction(wpcapModule, "pcap_freealldevs", pcap_freealldevsPtr, error) ||
             !loadFunction(wpcapModule, "pcap_open_live", pcap_open_livePtr, error) ||
@@ -222,11 +280,10 @@ private:
             !loadFunction(wpcapModule, "pcap_close", pcap_closePtr, error) ||
             !loadFunction(wpcapModule, "pcap_loop", pcap_loopPtr, error) ||
             !loadFunction(wpcapModule, "pcap_breakloop", pcap_breakloopPtr, error) ||
+            !loadFunction(wpcapModule, "pcap_datalink", pcap_datalinkPtr, error) ||
             !loadFunction(wpcapModule, "pcap_stats", pcap_statsPtr, error)) {
             return false;
         }
-
-        pcapLoaded = true;
         return true;
     }
 
@@ -255,7 +312,7 @@ private:
 
         std::vector<uint8_t> packetBytes(packetData, packetData + header->caplen);
         CapturedPacket capturedPacket;
-        capturedPacket.packet = parser.parse(packetBytes);
+        capturedPacket.packet = parser.parse(packetBytes, linkType);
         capturedPacket.timestampSeconds = header->ts.tv_sec;
         capturedPacket.timestampMicroseconds = header->ts.tv_usec;
         capturedPacket.capturedLength = header->caplen;
@@ -272,7 +329,8 @@ private:
     std::string errorMessage;
     PacketParser parser;
     std::function<void(const CapturedPacket&)> packetCallback;
-    bool stopRequested = false;
+    int linkType = LinkType::Ethernet;
+    std::atomic_bool stopRequested{false};
 
     inline static bool pcapLoaded = false;
     inline static HMODULE packetModule = nullptr;
@@ -288,5 +346,6 @@ private:
     inline static PcapCloseFn pcap_closePtr = nullptr;
     inline static PcapLoopFn pcap_loopPtr = nullptr;
     inline static PcapBreakLoopFn pcap_breakloopPtr = nullptr;
+    inline static PcapDatalinkFn pcap_datalinkPtr = nullptr;
     inline static PcapStatsFn pcap_statsPtr = nullptr;
 };

@@ -1,0 +1,53 @@
+name: Build and test
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch replaces a run that is still in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    # Pull requests from this repository are already covered by the push event.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # Same toolchain as in the README. Third-party action, so pinned to a commit.
+      - name: Install Qt and MinGW
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: "6.8.3"
+          arch: win64_mingw
+          tools: tools_mingw1310,qt.tools.win64_mingw1310
+          cache: true
+
+      # The runner image has another MinGW, so the compiler is given explicitly.
+      - name: Configure
+        run: |
+          $mingw = "$env:IQTA_TOOLS/mingw1310_64/bin".Replace('\', '/')
+          cmake -S . -B build -G "MinGW Makefiles" `
+            -DCMAKE_BUILD_TYPE=Release `
+            "-DCMAKE_CXX_COMPILER=$mingw/g++.exe" `
+            "-DCMAKE_MAKE_PROGRAM=$mingw/mingw32-make.exe"
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      # Without --no-tests=error, a build that registers no tests would pass.
+      - name: Test
+        run: ctest --test-dir build --output-on-failure --no-tests=error

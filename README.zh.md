@@ -19,6 +19,7 @@ IPv4、IPv6、TCP、UDP、ARP 解析，以及基本 DNS/mDNS 解碼。
 - Hex 檢視：Offset、16-byte Hex、ASCII 預覽，以及 Detail 欄位高亮
 - 基本 TCP Stream 重組
 - Packet/秒、Bytes/秒、Protocol 統計與 dropped packet 統計
+- 開啟 PCAP 與 PCAPNG 檔（不需安裝 Npcap）
 - 匯出文字、CSV 或 PCAP
 - 搜尋、Auto-scroll、右鍵 Copy/Filter/Follow
 - Settings：切換繁體中文／英文介面與淺色／深色主題
@@ -72,6 +73,14 @@ cmake --build build --config Release --parallel
 build\PacketCaptureQt.exe
 ```
 
+執行單元測試：
+
+```powershell
+ctest --test-dir build --output-on-failure
+```
+
+若不需要測試，可在設定時加上 `-DBUILD_TESTING=OFF`。
+
 ## 部署 Qt Runtime
 
 Release 建置後執行 `windeployqt`：
@@ -93,12 +102,12 @@ C:\Qt\6.8.3\mingw_64\bin\windeployqt.exe `
 
 1. 安裝 Npcap 或相容的 WinPcap runtime。
 2. 使用 Administrator 執行。
-3. 確認 `packet.dll` 與 `wpcap.dll` 可被找到。
+3. 使用 Npcap 預設選項安裝即可，不需要手動複製 `Packet.dll` 或 `wpcap.dll`。
 
 ## 使用方式
 
 1. 選擇網路介面。
-2. 設定封包數量。
+2. 設定封包數量；設為 0 表示不限數量。
 3. 選擇 Protocol filter，或輸入自訂 BPF。
 4. 點選 **Start Capture**。
 5. 擷取中點選 **Stop Capture** 停止。
@@ -172,6 +181,17 @@ tcp, udp, dns
 |   |-- mainwindow.cpp
 |   |-- mainwindow.h
 |   `-- mainwindow.ui
+|-- core/
+|   |-- CaptureExport.cpp / .h
+|   |-- CaptureImport.cpp / .h
+|   |-- CaptureStatistics.h
+|   |-- PacketAnalysis.cpp / .h
+|   |-- PacketInfo.cpp / .h
+|   |-- PacketRetention.h
+|   `-- TcpStream.cpp / .h
+|-- tests/
+|   |-- CMakeLists.txt
+|   `-- tst_packetanalysis.cpp
 |-- include/
 |   |-- PcapCapture.h
 |   |-- PacketParser.h
@@ -186,8 +206,15 @@ tcp, udp, dns
 ## 主要元件
 
 - `UI/mainwindow.ui`: Qt Designer UI 版面
-- `UI/mainwindow.cpp`: UI 邏輯、model/view、filter、匯出、Detail tree、Hex 與 stream
+- `UI/mainwindow.cpp`: UI 邏輯、model/view、Detail tree 與 Hex
 - `UI/mainwindow.h`: MainWindow 宣告
+- `core/PacketAnalysis.cpp`: 不依賴 UI 的格式化、display filter、DNS 解碼與 TCP payload 擷取
+- `core/CaptureExport.cpp`: PCAP、CSV 與文字記錄的寫入
+- `core/CaptureImport.cpp`: PCAP 與 PCAPNG 檔讀取
+- `core/PacketInfo.cpp`: Info 欄的單行說明
+- `core/PacketRetention.h`: 決定捨棄多少舊封包
+- `core/TcpStream.cpp`: TCP 對話重組
+- `core/CaptureStatistics.h`: 逐封包累加的統計與速率
 - `include/PcapCapture.h`: 裝置列舉、擷取、BPF、callback、停止與統計
 - `include/PacketParser.h`: Ethernet、IPv4、IPv6、TCP、UDP、ARP 解析
 - `include/Packet.h`: 封包容器與 summary
@@ -196,8 +223,12 @@ tcp, udp, dns
 
 - DNS/mDNS 解碼目前針對常見 Questions 與 Resource Records。
 - Display filter 語法比 Wireshark display filter 簡單。
-- Follow Stream 只做基本 TCP payload 排序，不完整處理重傳、亂序與封包缺漏。
+- Follow Stream 會依對話順序重組、去除重傳並標示缺漏；若擷取從連線中途開始，早於第一個擷取片段的亂序資料會被略過。
+- IP 分片不會重組；第二個以後的分片只顯示為 IPv4。
 - PCAP 匯出使用 classic PCAP 格式與 microsecond timestamp。
+- 可開啟 PCAP 與 PCAPNG，但只能匯出 PCAP；PCAPNG 的註解與名稱解析資訊不會顯示，也不支援壓縮檔。
+- 擷取時預設只保留最後 100,000 個封包，且最多 512 MB；數量可在 Settings 調整，較舊的封包會被捨棄。
+- 單一檔案最多載入 200,000 個封包或 512 MB。
 - Capture statistics 依賴目前安裝的 Npcap/WinPcap runtime。
 
 ## 常見問題
@@ -226,7 +257,7 @@ C:/Qt/6.8.3/mingw_64
 
 - 安裝 Npcap runtime。
 - 使用 Administrator 執行。
-- 確認 `packet.dll` 與 `wpcap.dll` 可被找到。
+- 確認 `C:\Windows\System32\Npcap` 內有 `Packet.dll` 與 `wpcap.dll`；若沒有，請重新安裝 Npcap。
 
 ### CMake Tools 沒有顯示 GCC 13.1
 
