@@ -19,6 +19,8 @@ add_executable(PacketCaptureQt
     UI/mainwindow.ui
     core/CaptureExport.cpp
     core/CaptureExport.h
+    core/CaptureImport.cpp
+    core/CaptureImport.h
     core/CaptureStatistics.h
     core/PacketAnalysis.cpp
     core/PacketAnalysis.h

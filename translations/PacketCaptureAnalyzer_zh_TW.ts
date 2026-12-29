@@ -669,5 +669,50 @@
         <source>[%1 bytes missing from the capture]</source>
         <translation>[擷取中缺少 %1 個位元組]</translation>
     </message>
+    <message>
+        <location filename="../UI/mainwindow.ui"/>
+        <source>Open PCAP</source>
+        <translation>開啟 PCAP</translation>
+    </message>
+    <message>
+        <location filename="../UI/mainwindow.cpp"/>
+        <source>PCAP files (*.pcap *.cap);;All files (*)</source>
+        <translation>PCAP 檔案 (*.pcap *.cap);;所有檔案 (*)</translation>
+    </message>
+    <message>
+        <location filename="../UI/mainwindow.cpp"/>
+        <source>The captured packets have not been saved as PCAP and will be discarded. Continue?</source>
+        <translation>擷取到的封包尚未存成 PCAP，繼續將會捨棄。要繼續嗎？</translation>
+    </message>
+    <message>
+        <location filename="../UI/mainwindow.cpp"/>
+        <source>Opened %1 packets from %2.</source>
+        <translation>已從 %2 開啟 %1 個封包。</translation>
+    </message>
+    <message>
+        <location filename="../UI/mainwindow.cpp"/>
+        <source>Unable to open PCAP.</source>
+        <translation>無法開啟 PCAP。</translation>
+    </message>
+    <message>
+        <location filename="../UI/mainwindow.cpp"/>
+        <source>PCAPNG files are not supported. Save the capture in PCAP format first, for example with Save As in Wireshark.</source>
+        <translation>不支援 PCAPNG 檔案。請先轉存為 PCAP 格式，例如使用 Wireshark 的「另存新檔」。</translation>
+    </message>
+    <message>
+        <location filename="../UI/mainwindow.cpp"/>
+        <source>The file is not a PCAP capture.</source>
+        <translation>這不是 PCAP 擷取檔。</translation>
+    </message>
+    <message>
+        <location filename="../UI/mainwindow.cpp"/>
+        <source>The file is incomplete or damaged. Only the first %1 packets were loaded.</source>
+        <translation>檔案不完整或已損毀，只載入前 %1 個封包。</translation>
+    </message>
+    <message>
+        <location filename="../UI/mainwindow.cpp"/>
+        <source>The file is too large. Only the first %1 packets were loaded.</source>
+        <translation>檔案過大，只載入前 %1 個封包。</translation>
+    </message>
 </context>
 </TS>

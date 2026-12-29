@@ -5,15 +5,10 @@
 #include <QCoreApplication>
 #include <QStringList>
 
-#include <algorithm>
+#include <map>
 #include <utility>
 
 namespace {
-
-// Signed distance between sequence numbers, which wrap around at 2^32.
-int32_t distance(uint32_t from, uint32_t to) {
-    return static_cast<int32_t>(to - from);
-}
 
 // Whether packet was sent by the source (or, if reversed, the destination) of selected.
 bool sameDirection(const Packet& packet, const Packet& selected, bool reversed) {
@@ -48,7 +43,7 @@ public:
         flush(); // The same ports are being reused for a new connection.
         hasSyn = started = true;
         synSequence = sequence;
-        next = sequence + 1;
+        next = static_cast<int64_t>(sequence) + 1;
     }
 
     void receive(uint32_t sequence, std::vector<uint8_t> data) {
@@ -59,85 +54,65 @@ public:
             started = true;
             next = sequence;
         }
-        if (distance(next, sequence) > 0) {
-            pending.push_back({sequence, std::move(data)});
-            return;
-        }
-        append(sequence, data, 0);
+        pending.emplace(unwrap(sequence), std::move(data));
         drain();
     }
 
     // The peer has received everything before sequence. Data that is still missing
     // was therefore delivered but not captured, so waiting for it is pointless.
     void acknowledge(uint32_t sequence) {
-        while (!pending.empty() && distance(firstPending()->sequence, sequence) > 0) {
-            skipGap();
+        while (!pending.empty() && pending.begin()->first < unwrap(sequence)) {
+            takeFirst();
+            drain();
         }
     }
 
     void flush() {
         while (!pending.empty()) {
-            skipGap();
+            takeFirst();
         }
     }
 
 private:
-    struct Segment {
-        uint32_t sequence;
-        std::vector<uint8_t> data;
-    };
-
-    std::vector<Segment>::iterator firstPending() {
-        return std::min_element(pending.begin(), pending.end(),
-                                [this](const Segment& left, const Segment& right) {
-                                    return distance(next, left.sequence) <
-                                           distance(next, right.sequence);
-                                });
+    // Sequence numbers wrap around at 2^32. Returns the position closest to next.
+    int64_t unwrap(uint32_t sequence) const {
+        return next + static_cast<int32_t>(sequence - static_cast<uint32_t>(next));
     }
 
     void drain() {
-        while (!pending.empty()) {
-            const auto first = firstPending();
-            if (distance(next, first->sequence) > 0) {
-                return;
-            }
-            const Segment segment = std::move(*first);
-            pending.erase(first);
-            append(segment.sequence, segment.data, 0);
+        while (!pending.empty() && pending.begin()->first <= next) {
+            takeFirst();
         }
     }
 
-    void skipGap() {
-        const auto first = firstPending();
-        const Segment segment = std::move(*first);
+    // Outputs the part of the first pending segment that was not seen before.
+    void takeFirst() {
+        const auto first = pending.begin();
+        const int64_t position = first->first;
+        const std::vector<uint8_t> data = std::move(first->second);
         pending.erase(first);
-        const size_t missing = static_cast<size_t>(distance(next, segment.sequence));
-        next = segment.sequence;
-        append(segment.sequence, segment.data, missing);
-        drain();
-    }
 
-    // Adds the part of data that was not seen before. sequence is not after next.
-    void append(uint32_t sequence, const std::vector<uint8_t>& data, size_t missing) {
-        const size_t seen = static_cast<size_t>(distance(sequence, next));
-        if (seen >= data.size()) {
+        const int64_t end = position + static_cast<int64_t>(data.size());
+        if (end <= next) {
             return;
         }
+        const size_t missing = position > next ? static_cast<size_t>(position - next) : 0;
+        const size_t seen = position < next ? static_cast<size_t>(next - position) : 0;
         if (chunks.empty() || chunks.back().forward != forward || missing > 0) {
             chunks.push_back({forward, missing, {}});
         }
         std::vector<uint8_t>& target = chunks.back().data;
         target.insert(target.end(), data.begin() + seen, data.end());
-        next = sequence + static_cast<uint32_t>(data.size());
+        next = end;
     }
 
     const bool forward;
     std::vector<StreamChunk>& chunks;
-    std::vector<Segment> pending;
+    std::multimap<int64_t, std::vector<uint8_t>> pending; // Keyed by unwrapped sequence number
     bool started = false;
     bool hasSyn = false;
     uint32_t synSequence = 0;
-    uint32_t next = 0; // Next expected sequence number
+    int64_t next = 0; // Next expected sequence number, unwrapped
 };
 
 } // namespace

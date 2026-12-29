@@ -2,6 +2,7 @@
 #include "ui_mainwindow.h"
 
 #include "CaptureExport.h"
+#include "CaptureImport.h"
 #include "PacketAnalysis.h"
 #include "PcapCapture.h"
 #include "TcpStream.h"
@@ -13,7 +14,9 @@
 #include <QCoreApplication>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QFile>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QHeaderView>
 #include <QItemSelectionModel>
@@ -43,6 +46,7 @@
 #include <iterator>
 #include <mutex>
 #include <set>
+#include <tuple>
 #include <utility>
 
 namespace {
@@ -371,7 +375,9 @@ public:
 
     void setFilterText(const QString& text) {
         filterText = text.trimmed();
-        invalidateFilter();
+        // invalidateFilter() removes rejected rows range by range, which takes many
+        // seconds on large files. Rebuilding the whole mapping does not.
+        invalidate();
     }
 
 protected:
@@ -386,12 +392,19 @@ protected:
     }
 
     bool lessThan(const QModelIndex& left, const QModelIndex& right) const override {
-        if (left.column() == 0 || left.column() == 5) {
-            return left.data(Qt::DisplayRole).toLongLong() <
-                   right.data(Qt::DisplayRole).toLongLong();
+        const PcapCapture::CapturedPacket& leftPacket = (*records)[left.row()];
+        const PcapCapture::CapturedPacket& rightPacket = (*records)[right.row()];
+        switch (left.column()) {
+        case 0:
+            return left.row() < right.row();
+        case 1: // The displayed time has no date, so compare the full timestamps.
+            return std::tie(leftPacket.timestampSeconds, leftPacket.timestampMicroseconds) <
+                   std::tie(rightPacket.timestampSeconds, rightPacket.timestampMicroseconds);
+        case 5:
+            return leftPacket.capturedLength < rightPacket.capturedLength;
+        default:
+            return left.data(Qt::DisplayRole).toString() < right.data(Qt::DisplayRole).toString();
         }
-        return left.data(Qt::DisplayRole).toString() <
-               right.data(Qt::DisplayRole).toString();
     }
 
 private:
@@ -540,6 +553,7 @@ MainWindow::MainWindow(QWidget* parent)
     connect(ui->startCaptureButton, &QPushButton::clicked, this, &MainWindow::toggleCapture);
     connect(ui->settingsButton, &QPushButton::clicked, this, &MainWindow::openSettings);
     connect(ui->saveLogButton, &QPushButton::clicked, this, &MainWindow::saveLog);
+    connect(ui->openPcapButton, &QPushButton::clicked, this, &MainWindow::openPcap);
     connect(ui->savePcapButton, &QPushButton::clicked, this, &MainWindow::savePcap);
     connect(ui->saveCsvButton, &QPushButton::clicked, this, &MainWindow::saveCsv);
     connect(ui->followStreamButton, &QPushButton::clicked, this, &MainWindow::followStream);
@@ -759,6 +773,7 @@ void MainWindow::toggleCapture() {
     ui->protocolFilterComboBox->setEnabled(false);
     ui->bpfFilterLineEdit->setEnabled(false);
     ui->settingsButton->setEnabled(false);
+    ui->openPcapButton->setEnabled(false);
     ui->packetTableView->setSortingEnabled(false);
     ui->captureProgressBar->setMaximum(packetCount);
     ui->captureProgressBar->setValue(0);
@@ -788,6 +803,7 @@ void MainWindow::captureFinished() {
     ui->protocolFilterComboBox->setEnabled(true);
     ui->bpfFilterLineEdit->setEnabled(true);
     ui->settingsButton->setEnabled(true);
+    ui->openPcapButton->setEnabled(true);
     ui->packetTableView->setSortingEnabled(true);
     ui->packetTableView->sortByColumn(0, Qt::AscendingOrder);
     if (!worker->error().isEmpty()) {
@@ -813,6 +829,7 @@ void MainWindow::flushPackets() {
         statistics.add(packet.packet, packet.capturedLength);
     }
     packetsCapturedThisRun += static_cast<int>(packets.size());
+    hasUnsavedCapture = true;
     packetTableModel->appendPackets(std::move(packets));
 
     ui->captureProgressBar->setValue(packetsCapturedThisRun);
@@ -831,6 +848,7 @@ void MainWindow::clearPackets() {
     flushPackets(); // Otherwise packets captured before the click would reappear.
     packetTableModel->clear();
     statistics.clear(elapsedMilliseconds());
+    hasUnsavedCapture = false;
     ui->detailTreeWidget->clear();
     ui->hexTextEdit->clear();
     ui->streamTextEdit->clear();
@@ -894,12 +912,59 @@ void MainWindow::highlightHexRange() {
     ui->hexTextEdit->setExtraSelections(selections);
 }
 
-void MainWindow::saveFile(const QString& title, const QString& defaultName, const QString& filter,
+void MainWindow::openPcap() {
+    if (hasUnsavedCapture &&
+        QMessageBox::question(this, tr("Open PCAP"),
+                              tr("The captured packets have not been saved as PCAP and will be "
+                                 "discarded. Continue?")) != QMessageBox::Yes) {
+        return;
+    }
+    const QString fileName = QFileDialog::getOpenFileName(
+        this, tr("Open PCAP"), {}, tr("PCAP files (*.pcap *.cap);;All files (*)"));
+    if (fileName.isEmpty()) {
+        return;
+    }
+
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    QFile file(fileName);
+    ImportResult result;
+    if (file.open(QIODevice::ReadOnly)) {
+        result = readPcap(file);
+    } else {
+        result.error = file.errorString();
+    }
+    if (result.error.isEmpty()) {
+        clearPackets();
+        for (const PcapCapture::CapturedPacket& packet : result.packets) {
+            statistics.add(packet.packet, packet.capturedLength);
+        }
+        const size_t count = result.packets.size();
+        packetTableModel->appendPackets(std::move(result.packets));
+
+        // Capture times and rates do not apply to a file.
+        finishedElapsedMs = 0;
+        statistics.startRate(0);
+        updateElapsed();
+        ui->statusLabel->setText(
+            tr("Opened %1 packets from %2.").arg(count).arg(QFileInfo(fileName).fileName()));
+    } else {
+        ui->statusLabel->setText(tr("Unable to open PCAP."));
+    }
+    QApplication::restoreOverrideCursor();
+
+    if (!result.error.isEmpty()) {
+        QMessageBox::warning(this, tr("Open PCAP"), tr("Unable to open PCAP.") + '\n' + result.error);
+    } else if (!result.warning.isEmpty()) {
+        QMessageBox::warning(this, tr("Open PCAP"), result.warning);
+    }
+}
+
+bool MainWindow::saveFile(const QString& title, const QString& defaultName, const QString& filter,
                           QIODevice::OpenMode textMode, PacketWriter writer,
                           const QString& savedMessage, const QString& failedMessage) {
     const QString fileName = QFileDialog::getSaveFileName(this, title, defaultName, filter);
     if (fileName.isEmpty()) {
-        return;
+        return false;
     }
 
     // QSaveFile replaces the target only after everything was written, so a failed
@@ -907,11 +972,12 @@ void MainWindow::saveFile(const QString& title, const QString& defaultName, cons
     QSaveFile file(fileName);
     if (file.open(QIODevice::WriteOnly | textMode) && writer(file, packetRecords) && file.commit()) {
         ui->statusLabel->setText(savedMessage);
-        return;
+        return true;
     }
     const QString message = failedMessage + '\n' + file.errorString();
     ui->statusLabel->setText(failedMessage);
     QMessageBox::warning(this, title, message);
+    return false;
 }
 
 void MainWindow::saveLog() {
@@ -936,9 +1002,11 @@ void MainWindow::savePcap() {
                "saved in one PCAP file. Clear the list and capture from one interface."));
         return;
     }
-    saveFile(tr("Save PCAP"), QStringLiteral("capture.pcap"),
-             tr("PCAP files (*.pcap);;All files (*)"), {}, writePcap,
-             tr("PCAP saved."), tr("Unable to save PCAP."));
+    if (saveFile(tr("Save PCAP"), QStringLiteral("capture.pcap"),
+                 tr("PCAP files (*.pcap);;All files (*)"), {}, writePcap,
+                 tr("PCAP saved."), tr("Unable to save PCAP."))) {
+        hasUnsavedCapture = false;
+    }
 }
 
 void MainWindow::saveCsv() {

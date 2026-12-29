@@ -35,9 +35,10 @@ private:
     void openSettings();
     void applyTheme(const QString& theme);
     using PacketWriter = bool (*)(QIODevice&, const std::vector<PcapCapture::CapturedPacket>&);
-    void saveFile(const QString& title, const QString& defaultName, const QString& filter,
+    bool saveFile(const QString& title, const QString& defaultName, const QString& filter,
                   QIODevice::OpenMode textMode, PacketWriter writer,
                   const QString& savedMessage, const QString& failedMessage);
+    void openPcap();
     void saveLog();
     void savePcap();
     void saveCsv();
@@ -75,5 +76,6 @@ private:
     QTranslator translator;
     bool translatorInstalled = false;
     int packetsCapturedThisRun = 0;
+    bool hasUnsavedCapture = false;
     int capturedPacketsDropped = 0;
 };

@@ -19,6 +19,7 @@ IPv4、IPv6、TCP、UDP、ARP 解析，以及基本 DNS/mDNS 解碼。
 - Hex 檢視：Offset、16-byte Hex、ASCII 預覽，以及 Detail 欄位高亮
 - 基本 TCP Stream 重組
 - Packet/秒、Bytes/秒、Protocol 統計與 dropped packet 統計
+- 開啟 PCAP 檔（不需安裝 Npcap）
 - 匯出文字、CSV 或 PCAP
 - 搜尋、Auto-scroll、右鍵 Copy/Filter/Follow
 - Settings：切換繁體中文／英文介面與淺色／深色主題
@@ -182,6 +183,7 @@ tcp, udp, dns
 |   `-- mainwindow.ui
 |-- core/
 |   |-- CaptureExport.cpp / .h
+|   |-- CaptureImport.cpp / .h
 |   |-- CaptureStatistics.h
 |   |-- PacketAnalysis.cpp / .h
 |   `-- TcpStream.cpp / .h
@@ -206,6 +208,7 @@ tcp, udp, dns
 - `UI/mainwindow.h`: MainWindow 宣告
 - `core/PacketAnalysis.cpp`: 不依賴 UI 的格式化、display filter、DNS 解碼與 TCP payload 擷取
 - `core/CaptureExport.cpp`: PCAP、CSV 與文字記錄的寫入
+- `core/CaptureImport.cpp`: PCAP 檔讀取
 - `core/TcpStream.cpp`: TCP 對話重組
 - `core/CaptureStatistics.h`: 逐封包累加的統計與速率
 - `include/PcapCapture.h`: 裝置列舉、擷取、BPF、callback、停止與統計
@@ -219,6 +222,7 @@ tcp, udp, dns
 - Follow Stream 會依對話順序重組、去除重傳並標示缺漏；若擷取從連線中途開始，早於第一個擷取片段的亂序資料會被略過。
 - IP 分片不會重組；第二個以後的分片只顯示為 IPv4。
 - PCAP 匯出使用 classic PCAP 格式與 microsecond timestamp。
+- 不支援開啟 PCAPNG；單一檔案最多載入 200,000 個封包或 512 MB。
 - Capture statistics 依賴目前安裝的 Npcap/WinPcap runtime。
 
 ## 常見問題

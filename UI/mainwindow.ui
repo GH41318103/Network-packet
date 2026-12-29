@@ -324,6 +324,13 @@
           </spacer>
          </item>
          <item>
+          <widget class="QPushButton" name="openPcapButton">
+           <property name="text">
+            <string>Open PCAP</string>
+           </property>
+          </widget>
+         </item>
+         <item>
           <widget class="QPushButton" name="savePcapButton">
            <property name="text">
             <string>Save PCAP</string>

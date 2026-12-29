@@ -68,13 +68,14 @@ private:
         }
     }
 
-    // The 4-byte header is the address family in the capturing host's byte order,
-    // which is always little-endian on Windows.
+    // The 4-byte header is the address family in the byte order of the capturing host,
+    // which may differ from this one when a file is opened.
     static uint16_t loopbackEtherType(const std::vector<uint8_t>& bytes) {
-        if (bytes.size() < 4 || bytes[1] != 0 || bytes[2] != 0 || bytes[3] != 0) {
+        if (bytes.size() < 4 || bytes[1] != 0 || bytes[2] != 0 ||
+            (bytes[0] != 0 && bytes[3] != 0)) {
             return 0;
         }
-        switch (bytes[0]) {
+        switch (bytes[0] | bytes[3]) {
         case 2: return ETHERTYPE_IPV4;
         case 23: // Windows
         case 24: // NetBSD, OpenBSD
